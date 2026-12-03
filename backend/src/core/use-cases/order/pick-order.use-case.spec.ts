@@ -340,9 +340,25 @@ describe('PickOrderUseCase', () => {
       itens: [{ id: 50, produtoId: 5, quantidadeSolicitada: 50, quantidadeSeparada: 0 }],
     } as any);
 
+    const hoje = Date.now();
+    const validadeMaisProxima = new Date(hoje + 30 * 24 * 60 * 60 * 1000);
+    const validadeMaisDistante = new Date(hoje + 90 * 24 * 60 * 60 * 1000);
+
     mockBatchRepo.findAvailableByProduct.mockResolvedValue([
-      { id: 501, numeroLote: 'L-OLD', produtoId: 5, quantidade: 30, validade: new Date('2026-10-01') },
-      { id: 502, numeroLote: 'L-NEW', produtoId: 5, quantidade: 100, validade: new Date('2027-01-01') },
+      {
+        id: 501,
+        numeroLote: 'L-OLD',
+        produtoId: 5,
+        quantidade: 30,
+        validade: validadeMaisProxima,
+      },
+      {
+        id: 502,
+        numeroLote: 'L-NEW',
+        produtoId: 5,
+        quantidade: 100,
+        validade: validadeMaisDistante,
+      },
     ] as any);
 
     mockMovRepo.findAllocationByLote.mockResolvedValue([]);
