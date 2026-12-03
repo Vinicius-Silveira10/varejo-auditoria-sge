@@ -141,14 +141,14 @@ describe('ApproveAdjustmentUseCase', () => {
     // Validação da ORDEM ESTRITA: O lock deve ocorrer ANTES de qualquer update ou insert no BD
     const lockAjusteOrder = mockLockForUpdate.mock.invocationCallOrder[0];
     const lockLoteOrder = mockLockForUpdate.mock.invocationCallOrder[1];
-    const updateLoteOrder = mockBatchRepo.updateQuantidade.mock.invocationCallOrder[0];
+    const updateLoteOrder = mockBatchRepo.updateQuantidadeDelta.mock.invocationCallOrder[0];
     const createMovOrder = mockMovementRepo.create.mock.invocationCallOrder[0];
 
     expect(lockAjusteOrder).toBeLessThan(lockLoteOrder);
     expect(lockLoteOrder).toBeLessThan(updateLoteOrder);
     expect(updateLoteOrder).toBeLessThan(createMovOrder);
 
-    expect(mockBatchRepo.updateQuantidade).toHaveBeenCalledWith(10, 1005);
+    expect(mockBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(10, 5);
     expect(mockAdjRepo.updateStatus).toHaveBeenCalledWith(1, 'APROVADO', 3);
     expect(mockMovementRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -227,7 +227,7 @@ describe('ApproveAdjustmentUseCase', () => {
       aprovado: true,
     });
 
-    expect(mockBatchRepo.updateQuantidade).toHaveBeenCalledWith(10, 1001);
+    expect(mockBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(10, 1);
     expect(mockAdjRepo.updateStatus).toHaveBeenCalledWith(1, 'APROVADO', 9);
   });
 
@@ -331,7 +331,7 @@ describe('ApproveAdjustmentUseCase', () => {
     expect(mockProductRepo.updateCustoMedio).not.toHaveBeenCalled();
 
     // O saldo DO lote deve ter sido atualizado normalmente
-    expect(mockBatchRepo.updateQuantidade).toHaveBeenCalledWith(10, 1050);
+    expect(mockBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(10, 50);
     expect(mockAdjRepo.updateStatus).toHaveBeenCalledWith(1, 'APROVADO', 3);
   });
 
@@ -368,7 +368,7 @@ describe('ApproveAdjustmentUseCase', () => {
     expect(mockProductRepo.updateCustoMedio).not.toHaveBeenCalled();
 
     // O saldo deve refletir a redução
-    expect(mockBatchRepo.updateQuantidade).toHaveBeenCalledWith(10, 980);
+    expect(mockBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(10, -20);
     expect(mockAdjRepo.updateStatus).toHaveBeenCalledWith(1, 'APROVADO', 3);
   });
 

@@ -42,14 +42,17 @@ export class ApproveAdjustmentUseCase {
         // FIX RACE CONDITION: Adquirir lock na linha do AjusteEstoque antes de prosseguir
         await ctx.lockForUpdate('AjusteEstoque', dto.ajusteId);
         
-        // Re-verificar o status atômicamente
+        // Re-verificar o status atomicamente
         const ajusteAtual = await ctx.adjustmentRepository.findById(dto.ajusteId);
-        if (ajusteAtual?.statusAprovacao !== 'PENDENTE') {
+        if (!ajusteAtual) {
+          throw new NotFoundException('Ajuste não encontrado.');
+        }
+        if (ajusteAtual.statusAprovacao !== 'PENDENTE') {
           throw new ConflictException('Este ajuste já foi processado.');
         }
 
         // Ordem: AjusteEstoque -> Lote -> ChainPointer
-        await ctx.lockForUpdate('Lote', ajuste.loteId);
+        await ctx.lockForUpdate('Lote', ajusteAtual.loteId);
 
         const atualizado = await ctx.adjustmentRepository.updateStatus(
           dto.ajusteId,
@@ -59,9 +62,9 @@ export class ApproveAdjustmentUseCase {
 
         await ctx.movementRepository.create({
           tipo: 'AJUSTE_REJEITADO',
-          loteId: ajuste.loteId,
-          quantidade: ajuste.quantidadeDelta,
-          motivo: ajuste.motivo,
+          loteId: ajusteAtual.loteId,
+          quantidade: ajusteAtual.quantidadeDelta,
+          motivo: ajusteAtual.motivo,
           usuarioId: dto.aprovadorId,
           enderecoOrigemId: null,
           enderecoDestinoId: null,
@@ -114,37 +117,59 @@ export class ApproveAdjustmentUseCase {
 
     // 4. Executa a aprovação e atualização do saldo de forma ATÔMICA, incluindo a Movimentação
     const ajusteAtualizado = await this.unitOfWork.execute(async (ctx) => {
-      // FIX RACE CONDITION: Adquirir lock na linha do AjusteEstoque antes de prosseguir
+      // (a) Lock em AjusteEstoque e releitura sob lock
       await ctx.lockForUpdate('AjusteEstoque', dto.ajusteId);
-      
-      // Re-verificar o status atômicamente
       const ajusteAtual = await ctx.adjustmentRepository.findById(dto.ajusteId);
-      if (ajusteAtual?.statusAprovacao !== 'PENDENTE') {
+      if (!ajusteAtual) {
+        throw new NotFoundException('Ajuste não encontrado.');
+      }
+      if (ajusteAtual.statusAprovacao !== 'PENDENTE') {
         throw new ConflictException('Este ajuste já foi processado.');
       }
 
-      // Ordem: AjusteEstoque -> Lote -> ChainPointer
-      await ctx.lockForUpdate('Lote', lote.id);
+      // (b) Lock em Lote (ordem: AjusteEstoque -> Lote -> ChainPointer) e releitura sob lock
+      await ctx.lockForUpdate('Lote', ajusteAtual.loteId);
+      const loteAtual = await ctx.loteRepository.findById(ajusteAtual.loteId);
+      if (!loteAtual) {
+        throw new NotFoundException('Lote não encontrado.');
+      }
 
-      // 1. Atualiza o lote
-      await ctx.loteRepository.updateQuantidade(
-        lote.id,
-        lote.quantidade + ajuste.quantidadeDelta,
+      // (c) Revalidar RN-INV-006 sob lock
+      if (loteAtual.emInventario) {
+        throw new DomainException(
+          'RN-INV-006: Lote bloqueado para contagem de inventário. Efetivação de ajustes suspensa.',
+        );
+      }
+
+      // (d) Validar RN-TRV-002 sob lock (proibir saldo negativo)
+      const novoSaldo = loteAtual.quantidade + ajusteAtual.quantidadeDelta;
+      if (novoSaldo < 0) {
+        throw new DomainException(
+          'RN-TRV-002: Saldo insuficiente no lote. O ajuste resultaria em saldo negativo.',
+        );
+      }
+
+      // (e) Atualizar saldo atomicamente via delta (sem reutilizar saldo lido fora da transação)
+      const loteAtualizado = await ctx.loteRepository.updateQuantidadeDelta(
+        loteAtual.id,
+        ajusteAtual.quantidadeDelta,
       );
+      if (loteAtualizado && loteAtualizado.quantidade < 0) {
+        throw new DomainException('RN-TRV-002: Saldo insuficiente no lote.');
+      }
 
-      // 2. Atualiza o status do ajuste
+      // (f) Atualizar status do ajuste e gerar Movimentação de Auditoria na mesma transação
       const atualizado = await ctx.adjustmentRepository.updateStatus(
         dto.ajusteId,
         'APROVADO',
         dto.aprovadorId,
       );
 
-      // 3. Gerar Movimentação de Auditoria atrelada à mesma transação
       await ctx.movementRepository.create({
         tipo: 'AJUSTE',
-        loteId: lote.id,
-        quantidade: ajuste.quantidadeDelta,
-        motivo: ajuste.motivo,
+        loteId: loteAtual.id,
+        quantidade: ajusteAtual.quantidadeDelta,
+        motivo: ajusteAtual.motivo,
         usuarioId: dto.aprovadorId,
         enderecoOrigemId: null,
         enderecoDestinoId: null,
