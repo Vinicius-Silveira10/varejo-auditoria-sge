@@ -127,6 +127,7 @@ function buildUseCase() {
     findById: jest.fn(),
     findAvailableByProduct: jest.fn(),
     updateQuantidade: jest.fn(),
+    updateQuantidadeDelta: jest.fn(),
   } as any;
 
   const mockProductRepo: jest.Mocked<IProductRepository> = {

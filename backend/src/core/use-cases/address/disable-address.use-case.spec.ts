@@ -13,6 +13,7 @@ describe('DisableAddressUseCase', () => {
       findByCodigo: jest.fn(),
       disable: jest.fn(),
       updateOcupacao: jest.fn(),
+      updateOcupacaoDelta: jest.fn(),
       findAvailableByZona: jest.fn(),
       findAll: jest.fn(),
       bloquear: jest.fn(),

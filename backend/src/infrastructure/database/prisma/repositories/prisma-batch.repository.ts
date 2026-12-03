@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { IBatchRepository } from '../../../../core/interfaces/repositories/i-batch.repository';
+import { DomainException } from '../../../../core/exceptions/domain.exception';
 import { Lote } from '@prisma/client';
 
 @Injectable()
@@ -56,7 +57,7 @@ export class PrismaBatchRepository implements IBatchRepository {
       data: { quantidade: { increment: delta } },
     });
     if (loteDb.quantidade < 0) {
-      throw new Error('RN-TRV-002: Saldo insuficiente no lote.');
+      throw new DomainException('RN-TRV-002: Saldo insuficiente no lote.');
     }
     return loteDb;
   }

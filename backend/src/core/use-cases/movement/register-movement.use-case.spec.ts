@@ -36,6 +36,7 @@ describe('RegisterMovementUseCase', () => {
       create: jest.fn(),
       disable: jest.fn(),
       updateOcupacao: jest.fn(),
+      updateOcupacaoDelta: jest.fn(),
     };
     mockProductRepository = {
       findById: jest.fn(),
@@ -411,8 +412,9 @@ describe('RegisterMovementUseCase', () => {
 
     const result = await useCase.execute(movRequest);
     expect(result.id).toBe(200);
-    expect(mockAddressRepository.updateOcupacao).toHaveBeenCalledWith(
-      5, 90
+    expect(mockAddressRepository.updateOcupacaoDelta).toHaveBeenCalledWith(
+      5,
+      10,
     );
   });
 
@@ -520,5 +522,479 @@ describe('RegisterMovementUseCase', () => {
 
     const result = await useCase.execute(movRequest);
     expect(result.id).toBe(300);
+  });
+
+  describe('T-003 — Concorrência, ocupação atômica e RN-TRV-002 em INVENTARIO/AJUSTE', () => {
+    let typedUseCase: RegisterMovementUseCase;
+    let typedBatchRepo: jest.Mocked<IBatchRepository>;
+    let typedMovRepo: jest.Mocked<IMovementRepository>;
+    let typedAddrRepo: jest.Mocked<IAddressRepository>;
+    let typedProdRepo: jest.Mocked<IProductRepository>;
+    let typedLockForUpdate: jest.Mock<Promise<void>, [string, number | string]>;
+
+    type EnderecoRecord = NonNullable<
+      Awaited<ReturnType<IAddressRepository['findById']>>
+    >;
+    type ProdutoRecord = NonNullable<
+      Awaited<ReturnType<IProductRepository['findById']>>
+    >;
+
+    const makeLote = (overrides: Partial<Lote> = {}): Lote => ({
+      id: 1,
+      numeroLote: 'LOTE-T003',
+      produtoId: 10,
+      quantidade: 10,
+      validade: null,
+      ativo: true,
+      emInventario: false,
+      notaFiscalId: null,
+      evidenciaUrl: null,
+      ...overrides,
+    });
+
+    const makeEndereco = (
+      overrides: Partial<EnderecoRecord> = {},
+    ): EnderecoRecord => ({
+      id: 5,
+      codigo: 'A-01-01',
+      zona: 'A',
+      tipoZona: 'SECO',
+      capacidade: 100,
+      ocupado: 0,
+      ativo: true,
+      bloqueado: false,
+      ...overrides,
+    });
+
+    const makeProduto = (
+      overrides: Partial<ProdutoRecord> = {},
+    ): ProdutoRecord => ({
+      id: 10,
+      sku: 'SKU-T003',
+      descricao: 'Produto T-003',
+      categoria: 'Teste',
+      perecivel: false,
+      tipoZonaRequerida: 'SECO',
+      custoMedio: 10,
+      ativo: true,
+      curvaAbc: 'A',
+      ...overrides,
+    });
+
+    const makeMovOutput = (
+      input: Omit<Movimentacao, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
+    ): Movimentacao => ({
+      id: 900,
+      criadoEm: new Date('2026-01-01T00:00:00.000Z'),
+      hash: 'hash-t003',
+      previousHash: null,
+      ...input,
+    });
+
+    beforeEach(() => {
+      typedBatchRepo = {
+        create: jest.fn(),
+        findById: jest.fn(),
+        findAvailableByProduct: jest.fn(),
+        updateQuantidade: jest.fn(),
+        updateQuantidadeDelta: jest.fn(),
+        updateInventarioStatus: jest.fn(),
+        countByNotaFiscal: jest.fn(),
+        getDeadStockKpi: jest.fn(),
+        findExpiring: jest.fn(),
+        findActiveWithBalance: jest.fn(),
+        findByNumeroLote: jest.fn(),
+      };
+      typedMovRepo = {
+        create: jest.fn(),
+        findByLote: jest.fn(),
+        findAllOrdered: jest.fn(),
+        findPaginatedOrdered: jest.fn(),
+        countAll: jest.fn(),
+        getMovementQuantitiesByProduct: jest.fn(),
+        purgeBefore: jest.fn(),
+        findAllocationByLote: jest.fn(),
+      };
+      typedAddrRepo = {
+        create: jest.fn(),
+        findById: jest.fn(),
+        findByCodigo: jest.fn(),
+        findAvailableByZona: jest.fn(),
+        disable: jest.fn(),
+        updateOcupacao: jest.fn(),
+        updateOcupacaoDelta: jest.fn(),
+        findAll: jest.fn(),
+        bloquear: jest.fn(),
+        desbloquear: jest.fn(),
+        aggregateOccupationByZone: jest.fn(),
+      };
+      typedProdRepo = {
+        create: jest.fn(),
+        findById: jest.fn(),
+        findBySku: jest.fn(),
+        updateCustoMedio: jest.fn(),
+        updateCurvaAbc: jest.fn(),
+        disable: jest.fn(),
+        findAll: jest.fn(),
+        getRupturesKpi: jest.fn(),
+      };
+      typedLockForUpdate = jest
+        .fn<Promise<void>, [string, number | string]>()
+        .mockResolvedValue(undefined);
+
+      const typedUnitOfWork = {
+        execute: jest
+          .fn()
+          .mockImplementation(
+            async <T>(
+              cb: (ctx: {
+                loteRepository: IBatchRepository;
+                movementRepository: IMovementRepository;
+                addressRepository: IAddressRepository;
+                produtoRepository: IProductRepository;
+                lockForUpdate: (
+                  table: string,
+                  id: number | string,
+                ) => Promise<void>;
+              }) => Promise<T>,
+            ): Promise<T> =>
+              cb({
+                loteRepository: typedBatchRepo,
+                movementRepository: typedMovRepo,
+                addressRepository: typedAddrRepo,
+                produtoRepository: typedProdRepo,
+                lockForUpdate: typedLockForUpdate,
+              }),
+          ),
+      };
+
+      typedUseCase = new RegisterMovementUseCase(
+        typedBatchRepo,
+        typedMovRepo,
+        typedAddrRepo,
+        typedProdRepo,
+        typedUnitOfWork as never,
+      );
+    });
+
+    it('(a) INVENTARIO e AJUSTE devem bloquear saldo negativo (10 e -11 -> RN-TRV-002) e aprovar fronteira exata (10 e -10 -> 0)', async () => {
+      for (const tipo of ['INVENTARIO', 'AJUSTE'] as const) {
+        jest.clearAllMocks();
+        typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 10 }));
+
+        let erro: unknown;
+        try {
+          await typedUseCase.execute({
+            tipo,
+            loteId: 1,
+            quantidade: -11,
+            motivo: `Teste negativo ${tipo}`,
+            enderecoOrigemId: null,
+            enderecoDestinoId: null,
+            usuarioId: 1,
+          });
+        } catch (e: unknown) {
+          erro = e;
+        }
+
+        expect(erro).toBeInstanceOf(DomainException);
+        expect((erro as Error).message).toContain('RN-TRV-002');
+        expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+        expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+        expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+
+        jest.clearAllMocks();
+        typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 10 }));
+        typedBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+          makeLote({ quantidade: 0 }),
+        );
+        const inputZero = {
+          tipo,
+          loteId: 1,
+          quantidade: -10,
+          motivo: `Fronteira zero ${tipo}`,
+          enderecoOrigemId: null,
+          enderecoDestinoId: null,
+          usuarioId: 1,
+        };
+        typedMovRepo.create.mockResolvedValue(makeMovOutput(inputZero));
+
+        const res = await typedUseCase.execute(inputZero);
+        expect(res.id).toBe(900);
+        expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toEqual([
+          [1, -10],
+        ]);
+        expect(typedMovRepo.create.mock.calls).toHaveLength(1);
+      }
+    });
+
+    it('(b) ordem estrita anti-deadlock (Lote 1 -> Endereco 5 -> Endereco 20) e bloqueio RN-MOV-001 quando origem === destino', async () => {
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 50 }));
+      typedBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 60 }),
+      );
+      typedAddrRepo.findById.mockImplementation((id: number) =>
+        Promise.resolve(
+          id === 20
+            ? makeEndereco({ id: 20, codigo: 'E-20', ocupado: 40 })
+            : makeEndereco({ id: 5, codigo: 'E-05', ocupado: 20 }),
+        ),
+      );
+      typedAddrRepo.updateOcupacaoDelta.mockResolvedValue(makeEndereco());
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+
+      const input = {
+        tipo: 'ENTRADA',
+        loteId: 1,
+        quantidade: 10,
+        motivo: 'Transferência ordenada',
+        enderecoOrigemId: 20,
+        enderecoDestinoId: 5,
+        usuarioId: 1,
+      };
+      typedMovRepo.create.mockResolvedValue(makeMovOutput(input));
+
+      await typedUseCase.execute(input);
+
+      expect(typedLockForUpdate.mock.calls).toEqual([
+        ['Lote', 1],
+        ['Endereco', 5],
+        ['Endereco', 20],
+      ]);
+
+      const lockLoteOrder = typedLockForUpdate.mock.invocationCallOrder[0];
+      const lockEnd5Order = typedLockForUpdate.mock.invocationCallOrder[1];
+      const lockEnd20Order = typedLockForUpdate.mock.invocationCallOrder[2];
+      const updateLoteOrder =
+        typedBatchRepo.updateQuantidadeDelta.mock.invocationCallOrder[0];
+      const updateEndOrigemOrder =
+        typedAddrRepo.updateOcupacaoDelta.mock.invocationCallOrder[0];
+      const updateEndDestinoOrder =
+        typedAddrRepo.updateOcupacaoDelta.mock.invocationCallOrder[1];
+      const createMovOrder = typedMovRepo.create.mock.invocationCallOrder[0];
+
+      expect(lockLoteOrder).toBeLessThan(lockEnd5Order);
+      expect(lockEnd5Order).toBeLessThan(lockEnd20Order);
+      expect(lockEnd20Order).toBeLessThan(updateLoteOrder);
+      expect(updateLoteOrder).toBeLessThan(updateEndOrigemOrder);
+      expect(updateEndOrigemOrder).toBeLessThan(updateEndDestinoOrder);
+      expect(updateEndDestinoOrder).toBeLessThan(createMovOrder);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toEqual([
+        [20, -10],
+        [5, 10],
+      ]);
+
+      let erroMesmoEnd: unknown;
+      try {
+        await typedUseCase.execute({
+          ...input,
+          enderecoOrigemId: 5,
+          enderecoDestinoId: 5,
+        });
+      } catch (e: unknown) {
+        erroMesmoEnd = e;
+      }
+      expect(erroMesmoEnd).toBeInstanceOf(DomainException);
+      expect((erroMesmoEnd as Error).message).toContain('RN-MOV-001');
+    });
+
+    it('(c) TOCTOU capacidade em ENTRADA (80 antes -> 95 pós-lock, cap 100, qtd 10 -> RN-ARM-001) e fronteira 90+10=100 passando', async () => {
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 50 }));
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+      typedAddrRepo.findById
+        .mockResolvedValueOnce(
+          makeEndereco({ id: 5, capacidade: 100, ocupado: 80 }),
+        )
+        .mockResolvedValueOnce(
+          makeEndereco({ id: 5, capacidade: 100, ocupado: 95 }),
+        );
+
+      let erro: unknown;
+      try {
+        await typedUseCase.execute({
+          tipo: 'ENTRADA',
+          loteId: 1,
+          quantidade: 10,
+          motivo: 'TOCTOU capacidade',
+          enderecoOrigemId: null,
+          enderecoDestinoId: 5,
+          usuarioId: 1,
+        });
+      } catch (e: unknown) {
+        erro = e;
+      }
+
+      expect(erro).toBeInstanceOf(DomainException);
+      expect((erro as Error).message).toContain('RN-ARM-001');
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+
+      jest.clearAllMocks();
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 50 }));
+      typedBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 60 }),
+      );
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+      typedAddrRepo.findById.mockResolvedValue(
+        makeEndereco({ id: 5, capacidade: 100, ocupado: 90 }),
+      );
+      typedAddrRepo.updateOcupacaoDelta.mockResolvedValue(
+        makeEndereco({ id: 5, capacidade: 100, ocupado: 100 }),
+      );
+      const inputFronteira = {
+        tipo: 'ENTRADA',
+        loteId: 1,
+        quantidade: 10,
+        motivo: 'Fronteira exata 100',
+        enderecoOrigemId: null,
+        enderecoDestinoId: 5,
+        usuarioId: 1,
+      };
+      typedMovRepo.create.mockResolvedValue(makeMovOutput(inputFronteira));
+
+      const res = await typedUseCase.execute(inputFronteira);
+      expect(res.id).toBe(900);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toEqual([[5, 10]]);
+    });
+
+    it('(d) ocupação negativa em SAIDA (lote 50, origem ocupado 5, SAIDA 10 -> RN-ARM-001) e enderecoOrigemId inexistente (NotFoundException)', async () => {
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 50 }));
+      typedAddrRepo.findById.mockResolvedValue(
+        makeEndereco({ id: 10, codigo: 'ORIG-10', ocupado: 5 }),
+      );
+
+      let erroNegativo: unknown;
+      try {
+        await typedUseCase.execute({
+          tipo: 'SAIDA',
+          loteId: 1,
+          quantidade: 10,
+          motivo: 'Saída excedendo ocupação do endereço',
+          enderecoOrigemId: 10,
+          enderecoDestinoId: null,
+          usuarioId: 1,
+        });
+      } catch (e: unknown) {
+        erroNegativo = e;
+      }
+
+      expect(erroNegativo).toBeInstanceOf(DomainException);
+      expect((erroNegativo as Error).message).toContain('RN-ARM-001');
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+
+      jest.clearAllMocks();
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 50 }));
+      typedAddrRepo.findById.mockResolvedValue(null);
+
+      let erroInexistente: unknown;
+      try {
+        await typedUseCase.execute({
+          tipo: 'SAIDA',
+          loteId: 1,
+          quantidade: 5,
+          motivo: 'Origem inexistente',
+          enderecoOrigemId: 999,
+          enderecoDestinoId: null,
+          usuarioId: 1,
+        });
+      } catch (e: unknown) {
+        erroInexistente = e;
+      }
+
+      expect(erroInexistente).toBeInstanceOf(NotFoundException);
+    });
+
+    it('(e) TOCTOU RN-INV-006 e ativo === false pós-lock (lote.emInventario, endereco.bloqueado e ativo:false) devem lançar DomainException sem mutações', async () => {
+      // 1. lote.emInventario false -> true pós-lock
+      typedBatchRepo.findById
+        .mockResolvedValueOnce(
+          makeLote({ quantidade: 50, emInventario: false }),
+        )
+        .mockResolvedValueOnce(
+          makeLote({ quantidade: 50, emInventario: true }),
+        );
+      typedAddrRepo.findById.mockResolvedValue(
+        makeEndereco({ id: 5, ocupado: 10 }),
+      );
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+
+      let erroLoteInv: unknown;
+      try {
+        await typedUseCase.execute({
+          tipo: 'ENTRADA',
+          loteId: 1,
+          quantidade: 5,
+          motivo: 'TOCTOU lote emInventario',
+          enderecoOrigemId: null,
+          enderecoDestinoId: 5,
+          usuarioId: 1,
+        });
+      } catch (e: unknown) {
+        erroLoteInv = e;
+      }
+      expect(erroLoteInv).toBeInstanceOf(DomainException);
+      expect((erroLoteInv as Error).message).toContain('RN-INV-006');
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+
+      // 2. endereco.bloqueado false -> true pós-lock
+      jest.clearAllMocks();
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 50 }));
+      typedAddrRepo.findById
+        .mockResolvedValueOnce(makeEndereco({ id: 5, bloqueado: false }))
+        .mockResolvedValueOnce(makeEndereco({ id: 5, bloqueado: true }));
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+
+      let erroEndBloq: unknown;
+      try {
+        await typedUseCase.execute({
+          tipo: 'ENTRADA',
+          loteId: 1,
+          quantidade: 5,
+          motivo: 'TOCTOU endereço bloqueado',
+          enderecoOrigemId: null,
+          enderecoDestinoId: 5,
+          usuarioId: 1,
+        });
+      } catch (e: unknown) {
+        erroEndBloq = e;
+      }
+      expect(erroEndBloq).toBeInstanceOf(DomainException);
+      expect((erroEndBloq as Error).message).toContain('RN-INV-006');
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+
+      // 3. lote.ativo true -> false pós-lock
+      jest.clearAllMocks();
+      typedBatchRepo.findById
+        .mockResolvedValueOnce(makeLote({ quantidade: 50, ativo: true }))
+        .mockResolvedValueOnce(makeLote({ quantidade: 50, ativo: false }));
+      typedAddrRepo.findById.mockResolvedValue(makeEndereco({ id: 5 }));
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+
+      let erroLoteInativo: unknown;
+      try {
+        await typedUseCase.execute({
+          tipo: 'ENTRADA',
+          loteId: 1,
+          quantidade: 5,
+          motivo: 'TOCTOU lote inativo',
+          enderecoOrigemId: null,
+          enderecoDestinoId: 5,
+          usuarioId: 1,
+        });
+      } catch (e: unknown) {
+        erroLoteInativo = e;
+      }
+      expect(erroLoteInativo).toBeInstanceOf(DomainException);
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+    });
   });
 });
