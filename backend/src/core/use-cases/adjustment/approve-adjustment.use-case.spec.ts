@@ -449,4 +449,230 @@ describe('ApproveAdjustmentUseCase', () => {
       ).rejects.toThrow('RN-AJU-004: Ajustes acima de 2% ou R$ 1000 exigem aprovação de Controladoria/ADMIN.');
     });
   });
+
+  describe('T-002 — RN-TRV-002, anti-lost-update e TOCTOU pós-lock', () => {
+    type AjusteRecord = NonNullable<
+      Awaited<ReturnType<IAdjustmentRepository['findById']>>
+    >;
+    type LoteRecord = NonNullable<
+      Awaited<ReturnType<IBatchRepository['findById']>>
+    >;
+    type ProdutoRecord = NonNullable<
+      Awaited<ReturnType<IProductRepository['findById']>>
+    >;
+
+    const makeAjuste = (
+      overrides: Partial<AjusteRecord> = {},
+    ): AjusteRecord => ({
+      id: 1,
+      loteId: 10,
+      quantidadeDelta: -11,
+      valorDelta: 110,
+      saldoTeorico: 10,
+      motivo: 'Avaria',
+      statusAprovacao: 'PENDENTE',
+      solicitanteId: 1,
+      criadoEm: new Date('2026-01-01T00:00:00.000Z'),
+      atualizadoEm: new Date('2026-01-01T00:00:00.000Z'),
+      ...overrides,
+    });
+
+    const makeLote = (overrides: Partial<LoteRecord> = {}): LoteRecord => ({
+      id: 10,
+      numeroLote: 'LOTE-T002',
+      produtoId: 20,
+      quantidade: 10,
+      validade: null,
+      ativo: true,
+      emInventario: false,
+      notaFiscalId: null,
+      evidenciaUrl: null,
+      ...overrides,
+    });
+
+    const makeProduto = (
+      overrides: Partial<ProdutoRecord> = {},
+    ): ProdutoRecord => ({
+      id: 20,
+      sku: 'SKU-T002',
+      descricao: 'Produto T-002',
+      categoria: 'Teste',
+      perecivel: false,
+      tipoZonaRequerida: 'SECO',
+      curvaAbc: 'A',
+      custoMedio: 10,
+      ativo: true,
+      ...overrides,
+    });
+
+    it('(a) deve bloquear saldo negativo direto (RN-TRV-002: 10 e -11) sem persistir alterações', async () => {
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({ quantidadeDelta: -11, saldoTeorico: 10, valorDelta: 110 }),
+      );
+      mockBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 10 }));
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+      let erro: unknown;
+      try {
+        await useCase.execute({
+          ajusteId: 1,
+          aprovadorId: 9,
+          aprovadorRole: 'ADMIN',
+          aprovado: true,
+        });
+      } catch (e: unknown) {
+        erro = e;
+      }
+
+      expect(erro).toBeInstanceOf(DomainException);
+      expect((erro as Error).message).toContain('RN-TRV-002');
+      expect(mockBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(mockAdjRepo.updateStatus.mock.calls).toHaveLength(0);
+      expect(mockMovementRepo.create.mock.calls).toHaveLength(0);
+    });
+
+    it('(b) deve aprovar na fronteira zero (10 e -10) chamando updateQuantidadeDelta(10, -10)', async () => {
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({ quantidadeDelta: -10, saldoTeorico: 10, valorDelta: 100 }),
+      );
+      mockBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 10 }));
+      mockBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 0 }),
+      );
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+      const result = await useCase.execute({
+        ajusteId: 1,
+        aprovadorId: 9,
+        aprovadorRole: 'ADMIN',
+        aprovado: true,
+      });
+
+      expect(result.statusAprovacao).toBe('APROVADO');
+      expect(mockBatchRepo.updateQuantidadeDelta.mock.calls).toEqual([
+        [10, -10],
+      ]);
+      expect(mockBatchRepo.updateQuantidade.mock.calls).toHaveLength(0);
+      expect(mockAdjRepo.updateStatus.mock.calls).toEqual([
+        [1, 'APROVADO', 9],
+      ]);
+      expect(mockMovementRepo.create.mock.calls).toHaveLength(1);
+    });
+
+    it('(c) anti-lost-update: deve reler saldo pós-lock (100 -> 60, delta -15), respeitar ordem de locks e nunca chamar updateQuantidade', async () => {
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({
+          quantidadeDelta: -15,
+          saldoTeorico: 100,
+          valorDelta: 150,
+        }),
+      );
+      mockBatchRepo.findById
+        .mockResolvedValueOnce(makeLote({ quantidade: 100 }))
+        .mockResolvedValueOnce(makeLote({ quantidade: 60 }));
+      mockBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 45 }),
+      );
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+      await useCase.execute({
+        ajusteId: 1,
+        aprovadorId: 9,
+        aprovadorRole: 'ADMIN',
+        aprovado: true,
+      });
+
+      expect(mockLockForUpdate.mock.calls).toEqual([
+        ['AjusteEstoque', 1],
+        ['Lote', 10],
+      ]);
+
+      const lockAjusteOrder = mockLockForUpdate.mock.invocationCallOrder[0];
+      const lockLoteOrder = mockLockForUpdate.mock.invocationCallOrder[1];
+      const secondBatchReadOrder =
+        mockBatchRepo.findById.mock.invocationCallOrder[1];
+      const updateDeltaOrder =
+        mockBatchRepo.updateQuantidadeDelta.mock.invocationCallOrder[0];
+      const createMovOrder =
+        mockMovementRepo.create.mock.invocationCallOrder[0];
+
+      expect(lockAjusteOrder).toBeLessThan(lockLoteOrder);
+      expect(lockLoteOrder).toBeLessThan(secondBatchReadOrder);
+      expect(secondBatchReadOrder).toBeLessThan(updateDeltaOrder);
+      expect(updateDeltaOrder).toBeLessThan(createMovOrder);
+
+      expect(mockBatchRepo.updateQuantidadeDelta.mock.calls).toEqual([
+        [10, -15],
+      ]);
+      expect(mockBatchRepo.updateQuantidade.mock.calls).toHaveLength(0);
+    });
+
+    it('(d) TOCTOU saldo negativo pós-lock: 100 antes e 10 pós-lock com -15 deve lançar DomainException RN-TRV-002', async () => {
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({
+          quantidadeDelta: -15,
+          saldoTeorico: 100,
+          valorDelta: 150,
+        }),
+      );
+      mockBatchRepo.findById
+        .mockResolvedValueOnce(makeLote({ quantidade: 100 }))
+        .mockResolvedValueOnce(makeLote({ quantidade: 10 }));
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+      let erro: unknown;
+      try {
+        await useCase.execute({
+          ajusteId: 1,
+          aprovadorId: 9,
+          aprovadorRole: 'ADMIN',
+          aprovado: true,
+        });
+      } catch (e: unknown) {
+        erro = e;
+      }
+
+      expect(erro).toBeInstanceOf(DomainException);
+      expect((erro as Error).message).toContain('RN-TRV-002');
+      expect(mockBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(mockAdjRepo.updateStatus.mock.calls).toHaveLength(0);
+      expect(mockMovementRepo.create.mock.calls).toHaveLength(0);
+    });
+
+    it('(e) TOCTOU inventário pós-lock: emInventario false antes e true pós-lock deve lançar DomainException RN-INV-006', async () => {
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({
+          quantidadeDelta: -5,
+          saldoTeorico: 100,
+          valorDelta: 50,
+        }),
+      );
+      mockBatchRepo.findById
+        .mockResolvedValueOnce(
+          makeLote({ quantidade: 100, emInventario: false }),
+        )
+        .mockResolvedValueOnce(
+          makeLote({ quantidade: 100, emInventario: true }),
+        );
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+      let erro: unknown;
+      try {
+        await useCase.execute({
+          ajusteId: 1,
+          aprovadorId: 9,
+          aprovadorRole: 'ADMIN',
+          aprovado: true,
+        });
+      } catch (e: unknown) {
+        erro = e;
+      }
+
+      expect(erro).toBeInstanceOf(DomainException);
+      expect((erro as Error).message).toContain('RN-INV-006');
+      expect(mockBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(mockAdjRepo.updateStatus.mock.calls).toHaveLength(0);
+      expect(mockMovementRepo.create.mock.calls).toHaveLength(0);
+    });
+  });
 });
