@@ -36,6 +36,7 @@ describe('RegisterMovementUseCase', () => {
       create: jest.fn(),
       disable: jest.fn(),
       updateOcupacao: jest.fn(),
+      updateOcupacaoDelta: jest.fn(),
     };
     mockProductRepository = {
       findById: jest.fn(),
@@ -411,8 +412,9 @@ describe('RegisterMovementUseCase', () => {
 
     const result = await useCase.execute(movRequest);
     expect(result.id).toBe(200);
-    expect(mockAddressRepository.updateOcupacao).toHaveBeenCalledWith(
-      5, 90
+    expect(mockAddressRepository.updateOcupacaoDelta).toHaveBeenCalledWith(
+      5,
+      10,
     );
   });
 

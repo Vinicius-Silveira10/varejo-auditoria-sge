@@ -18,107 +18,189 @@ export class RegisterMovementUseCase {
   async execute(
     data: Omit<Movimentacao, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
   ): Promise<Movimentacao> {
-    const lote = await this.batchRepository.findById(data.loteId);
+    const isEntrada = data.tipo === 'ENTRADA';
+    const isSaidaOuExpedicao =
+      data.tipo === 'SAIDA' || data.tipo === 'EXPEDICAO';
+    const isInventarioOuAjuste =
+      data.tipo === 'INVENTARIO' || data.tipo === 'AJUSTE';
+    const afetaOcupacao = isEntrada || isSaidaOuExpedicao;
 
-    if (!lote) {
-      throw new NotFoundException('Lote não encontrado.');
+    // Fallback para tipos não mapeados (registro sem efeito no saldo — apenas auditoria)
+    if (!isEntrada && !isSaidaOuExpedicao && !isInventarioOuAjuste) {
+      return await this.movementRepository.create(data);
     }
 
-    // BUG-004 FIX — RN-INV-006: Bloqueio absoluto de inventário para TODOS os tipos.
-    // Antes havia exceção para tipo 'AJUSTE', permitindo adulteração durante contagem.
-    if ((lote as any).emInventario) {
-      throw new DomainException(
-        'RN-INV-006: Lote bloqueado para contagem de inventário. Todas as movimentações estão suspensas.',
-      );
-    }
-
-    // RN-MOV-001: Validação de Rastreabilidade (Origem/Destino Obrigatórios)
-    if (
-      (data.tipo === 'SAIDA' || data.tipo === 'EXPEDICAO') &&
-      !data.enderecoOrigemId
-    ) {
+    // Pré-checagens fail-fast (nunca reutilizar quantidade/ocupado lidos fora do lock)
+    // RN-MOV-001: Validação de Rastreabilidade (Origem/Destino Obrigatórios e distintos)
+    if (isSaidaOuExpedicao && !data.enderecoOrigemId) {
       throw new DomainException(
         'RN-MOV-001: Movimentação de saída exige um endereço de origem válido.',
       );
     }
 
-    if (data.tipo === 'ENTRADA' && !data.enderecoDestinoId) {
+    if (isEntrada && !data.enderecoDestinoId) {
       throw new DomainException(
         'RN-MOV-001: Movimentação de entrada exige um endereço de destino válido.',
       );
     }
 
-    // RN-ARM-001 & RN-ARM-003: Validar endereço destino
-    if (data.enderecoDestinoId) {
-      const enderecoDestino = await this.addressRepository.findById(
-        data.enderecoDestinoId,
+    if (
+      data.enderecoOrigemId &&
+      data.enderecoDestinoId &&
+      data.enderecoOrigemId === data.enderecoDestinoId
+    ) {
+      throw new DomainException(
+        'RN-MOV-001: Endereço de origem e destino não podem ser iguais.',
       );
-
-      if (!enderecoDestino) {
-        throw new NotFoundException('Endereço de destino não encontrado.');
-      }
-
-      // Verificar se endereço está bloqueado por inventário em andamento (GAP-007)
-      if ((enderecoDestino as any).bloqueado) {
-        throw new DomainException(
-          'RN-INV-006: Endereço bloqueado para contagem de inventário. Movimentações de entrada suspensas neste endereço.',
-        );
-      }
-
-      // RN-ARM-001: Capacidade física do endereço
-      if (
-        enderecoDestino.ocupado + data.quantidade >
-        enderecoDestino.capacidade
-      ) {
-        throw new DomainException(
-          `RN-ARM-001: Capacidade excedida. Endereço ${enderecoDestino.codigo} suporta ${enderecoDestino.capacidade}, ocupação atual: ${enderecoDestino.ocupado}, tentativa: +${data.quantidade}.`,
-        );
-      }
-
-      // RN-ARM-003: Zonas térmicas (compatibilidade)
-      const produto = await this.productRepository.findById(lote.produtoId);
-      if (
-        produto &&
-        (produto as any).tipoZonaRequerida !== (enderecoDestino as any).tipoZona
-      ) {
-        throw new DomainException(
-          `RN-ARM-003: Incompatibilidade térmica. Produto requer zona ${(produto as any).tipoZonaRequerida}, mas o endereço é ${(enderecoDestino as any).tipoZona}.`,
-        );
-      }
     }
 
+    if (afetaOcupacao && data.quantidade <= 0) {
+      throw new DomainException(
+        'RN-MOV-001: Quantidade da movimentação deve ser maior que zero.',
+      );
+    }
+
+    const deltaLote = isEntrada
+      ? data.quantidade
+      : isSaidaOuExpedicao
+        ? -data.quantidade
+        : data.quantidade;
+
+    // Pré-checagem fail-fast de Lote ANTES de Endereco (preservando compatibilidade de testes)
+    const lotePreCheck = await this.batchRepository.findById(data.loteId);
+    if (!lotePreCheck) {
+      throw new NotFoundException('Lote não encontrado.');
+    }
+
+    if (lotePreCheck.ativo === false) {
+      throw new DomainException('Lote inativo. Movimentação não permitida.');
+    }
+
+    if (lotePreCheck.emInventario) {
+      throw new DomainException(
+        'RN-INV-006: Lote bloqueado para contagem de inventário. Todas as movimentações estão suspensas.',
+      );
+    }
+
+    if (lotePreCheck.quantidade + deltaLote < 0) {
+      throw new DomainException(
+        'RN-TRV-002: Saldo insuficiente para a movimentação.',
+      );
+    }
+
+    // Pré-checagem fail-fast de Endereço(s) e Produto (sem reutilizar saldo/ocupação na escrita)
     if (data.enderecoOrigemId) {
-      const enderecoOrigem = await this.addressRepository.findById(
+      const origemPreCheck = await this.addressRepository.findById(
         data.enderecoOrigemId,
       );
-      if (enderecoOrigem && (enderecoOrigem as any).bloqueado) {
+      if (!origemPreCheck) {
+        throw new NotFoundException('Endereço de origem não encontrado.');
+      }
+      if (origemPreCheck.ativo === false) {
+        throw new DomainException(
+          'Endereço de origem inativo. Movimentação não permitida.',
+        );
+      }
+      if (origemPreCheck.bloqueado) {
         throw new DomainException(
           'RN-INV-006: Endereço de origem bloqueado para contagem de inventário. Movimentações de saída suspensas neste endereço.',
         );
       }
     }
 
-    // --- Fluxos por tipo de movimentação ---
+    if (data.enderecoDestinoId) {
+      const destinoPreCheck = await this.addressRepository.findById(
+        data.enderecoDestinoId,
+      );
+      if (!destinoPreCheck) {
+        throw new NotFoundException('Endereço de destino não encontrado.');
+      }
+      if (destinoPreCheck.ativo === false) {
+        throw new DomainException(
+          'Endereço de destino inativo. Movimentação não permitida.',
+        );
+      }
+      if (destinoPreCheck.bloqueado) {
+        throw new DomainException(
+          'RN-INV-006: Endereço bloqueado para contagem de inventário. Movimentações de entrada suspensas neste endereço.',
+        );
+      }
+      if (
+        afetaOcupacao &&
+        destinoPreCheck.ocupado + data.quantidade > destinoPreCheck.capacidade
+      ) {
+        throw new DomainException(
+          `RN-ARM-001: Capacidade excedida. Endereço ${destinoPreCheck.codigo} suporta ${destinoPreCheck.capacidade}, ocupação atual: ${destinoPreCheck.ocupado}, tentativa: +${data.quantidade}.`,
+        );
+      }
 
-    if (data.tipo === 'SAIDA' || data.tipo === 'EXPEDICAO') {
-      if (lote.quantidade < data.quantidade) {
-        throw new DomainException('RN-TRV-002: Saldo insuficiente para a movimentação.');
+      const produtoPreCheck = await this.productRepository.findById(
+        lotePreCheck.produtoId,
+      );
+      if (produtoPreCheck) {
+        if (produtoPreCheck.ativo === false) {
+          throw new DomainException(
+            'Produto inativo. Movimentação para endereço de destino não permitida.',
+          );
+        }
+        if (produtoPreCheck.tipoZonaRequerida !== destinoPreCheck.tipoZona) {
+          throw new DomainException(
+            `RN-ARM-003: Incompatibilidade térmica. Produto requer zona ${produtoPreCheck.tipoZonaRequerida}, mas o endereço é ${destinoPreCheck.tipoZona}.`,
+          );
+        }
+      }
+    }
+
+    // Execução atômica sob locks determinísticos (ordem global: Lote -> Endereco(s) id ASC -> ChainPointer)
+    return await this.unitOfWork.execute(async (ctx) => {
+      // 1. Locks na ordem global determinística
+      await ctx.lockForUpdate('Lote', data.loteId);
+
+      const uniqueEnderecoIds = [
+        ...new Set(
+          [data.enderecoOrigemId, data.enderecoDestinoId].filter(
+            (id): id is number => typeof id === 'number' && id > 0,
+          ),
+        ),
+      ].sort((a, b) => a - b);
+
+      for (const enderecoId of uniqueEnderecoIds) {
+        await ctx.lockForUpdate('Endereco', enderecoId);
+      }
+
+      // 2. Releitura pós-lock e validações atômicas de Lote
+      const loteAtual = await ctx.loteRepository.findById(data.loteId);
+      if (!loteAtual) {
+        throw new NotFoundException('Lote não encontrado.');
+      }
+
+      if (loteAtual.ativo === false) {
+        throw new DomainException('Lote inativo. Movimentação não permitida.');
+      }
+
+      if (loteAtual.emInventario) {
+        throw new DomainException(
+          'RN-INV-006: Lote bloqueado para contagem de inventário. Todas as movimentações estão suspensas.',
+        );
+      }
+
+      if (loteAtual.quantidade + deltaLote < 0) {
+        throw new DomainException(
+          'RN-TRV-002: Saldo insuficiente para a movimentação.',
+        );
       }
 
       if (data.tipo === 'EXPEDICAO') {
         const lotesDisponiveis =
-          await this.batchRepository.findAvailableByProduct(lote.produtoId);
+          await ctx.loteRepository.findAvailableByProduct(loteAtual.produtoId);
 
-        // RN-EXP-001 FIX: Lotes sem validade têm prioridade MÍNIMA (saem por último)
-        // Lote corrente deve ser o mais urgente entre os COM validade, se existir algum com validade
+        // RN-EXP-001: Lotes sem validade têm prioridade MÍNIMA (saem por último)
         const olderBatch = lotesDisponiveis.find((l) => {
-          if (l.id === lote.id) return false;
-          // Se lote candidato tem validade e o atual não → candidato é mais urgente
-          if (l.validade && !lote.validade) return true;
-          // Se ambos têm validade → compara datas
-          if (l.validade && lote.validade)
-            return l.validade.getTime() < lote.validade.getTime();
-          // Se candidato não tem validade → não é mais urgente
+          if (l.id === loteAtual.id) return false;
+          if (l.validade && !loteAtual.validade) return true;
+          if (l.validade && loteAtual.validade) {
+            return l.validade.getTime() < loteAtual.validade.getTime();
+          }
           return false;
         });
 
@@ -129,72 +211,102 @@ export class RegisterMovementUseCase {
         }
       }
 
-      let novaOcupacaoOrigem: number | undefined;
+      // 3. Releitura pós-lock e validações atômicas de endereço de origem
       if (data.enderecoOrigemId) {
-        const enderecoOrigem = await this.addressRepository.findById(
+        const origemAtual = await ctx.addressRepository.findById(
           data.enderecoOrigemId,
         );
-        if (enderecoOrigem) {
-          novaOcupacaoOrigem = Math.max(
-            0,
-            enderecoOrigem.ocupado - data.quantidade,
+        if (!origemAtual) {
+          throw new NotFoundException('Endereço de origem não encontrado.');
+        }
+        if (origemAtual.ativo === false) {
+          throw new DomainException(
+            'Endereço de origem inativo. Movimentação não permitida.',
+          );
+        }
+        if (origemAtual.bloqueado) {
+          throw new DomainException(
+            'RN-INV-006: Endereço de origem bloqueado para contagem de inventário. Movimentações de saída suspensas neste endereço.',
+          );
+        }
+        if (afetaOcupacao && origemAtual.ocupado - data.quantidade < 0) {
+          throw new DomainException(
+            `RN-ARM-001: Ocupação insuficiente no endereço de origem ${origemAtual.codigo}. Ocupação atual: ${origemAtual.ocupado}, tentativa: -${data.quantidade}.`,
           );
         }
       }
 
-      return await this.unitOfWork.execute(async (ctx) => {
-        // FIX: Prevenção de Deadlock - Adquirir lock de domínio antes do ChainPointer
-        await ctx.lockForUpdate('Lote', lote.id);
-
-        const loteDb = await ctx.loteRepository.updateQuantidadeDelta(lote.id, -data.quantidade);
-        if (loteDb.quantidade < 0) {
-          throw new DomainException('RN-TRV-002: Saldo insuficiente no lote após tentar movimentar.');
-        }
-
-        if (data.enderecoOrigemId && novaOcupacaoOrigem !== undefined) {
-          await ctx.addressRepository.updateOcupacao(data.enderecoOrigemId, novaOcupacaoOrigem);
-        }
-
-        return await ctx.movementRepository.create(data);
-      });
-    } else if (data.tipo === 'ENTRADA') {
-      let novaOcupacaoDestino: number | undefined;
+      // 4. Releitura pós-lock e validações atômicas de endereço de destino e produto
       if (data.enderecoDestinoId) {
-        const enderecoDestino = await this.addressRepository.findById(
+        const destinoAtual = await ctx.addressRepository.findById(
           data.enderecoDestinoId,
         );
-        if (enderecoDestino) {
-          novaOcupacaoDestino = enderecoDestino.ocupado + data.quantidade;
+        if (!destinoAtual) {
+          throw new NotFoundException('Endereço de destino não encontrado.');
+        }
+        if (destinoAtual.ativo === false) {
+          throw new DomainException(
+            'Endereço de destino inativo. Movimentação não permitida.',
+          );
+        }
+        if (destinoAtual.bloqueado) {
+          throw new DomainException(
+            'RN-INV-006: Endereço bloqueado para contagem de inventário. Movimentações de entrada suspensas neste endereço.',
+          );
+        }
+        if (
+          afetaOcupacao &&
+          destinoAtual.ocupado + data.quantidade > destinoAtual.capacidade
+        ) {
+          throw new DomainException(
+            `RN-ARM-001: Capacidade excedida. Endereço ${destinoAtual.codigo} suporta ${destinoAtual.capacidade}, ocupação atual: ${destinoAtual.ocupado}, tentativa: +${data.quantidade}.`,
+          );
+        }
+
+        const produtoAtual = await ctx.produtoRepository.findById(
+          loteAtual.produtoId,
+        );
+        if (produtoAtual) {
+          if (produtoAtual.ativo === false) {
+            throw new DomainException(
+              'Produto inativo. Movimentação para endereço de destino não permitida.',
+            );
+          }
+          if (produtoAtual.tipoZonaRequerida !== destinoAtual.tipoZona) {
+            throw new DomainException(
+              `RN-ARM-003: Incompatibilidade térmica. Produto requer zona ${produtoAtual.tipoZonaRequerida}, mas o endereço é ${destinoAtual.tipoZona}.`,
+            );
+          }
         }
       }
 
-      return await this.unitOfWork.execute(async (ctx) => {
-        // FIX: Prevenção de Deadlock - Adquirir lock de domínio antes do ChainPointer
-        await ctx.lockForUpdate('Lote', lote.id);
+      // 5. Atualizações atômicas via delta
+      const loteDb = await ctx.loteRepository.updateQuantidadeDelta(
+        loteAtual.id,
+        deltaLote,
+      );
+      if (loteDb && loteDb.quantidade < 0) {
+        throw new DomainException(
+          'RN-TRV-002: Saldo insuficiente no lote após tentar movimentar.',
+        );
+      }
 
-        await ctx.loteRepository.updateQuantidadeDelta(lote.id, data.quantidade);
-        
-        if (data.enderecoDestinoId && novaOcupacaoDestino !== undefined) {
-          await ctx.addressRepository.updateOcupacao(data.enderecoDestinoId, novaOcupacaoDestino);
-        }
+      if (afetaOcupacao && data.enderecoOrigemId) {
+        await ctx.addressRepository.updateOcupacaoDelta(
+          data.enderecoOrigemId,
+          -data.quantidade,
+        );
+      }
 
-        return await ctx.movementRepository.create(data);
-      });
-    } else if (data.tipo === 'INVENTARIO' || data.tipo === 'AJUSTE') {
-      // BUG-003 FIX: Tipos INVENTARIO e AJUSTE também atualizam saldo do lote atomicamente.
-      // O delta é positivo para adições e negativo para subtrações.
-      // Para INVENTARIO, data.quantidade pode ser positiva (sobra) ou negativa (falta);
-      // convenciona-se que o caller passa o delta já com o sinal correto.
-      return await this.unitOfWork.execute(async (ctx) => {
-        // FIX: Prevenção de Deadlock - Adquirir lock de domínio antes do ChainPointer
-        await ctx.lockForUpdate('Lote', lote.id);
+      if (afetaOcupacao && data.enderecoDestinoId) {
+        await ctx.addressRepository.updateOcupacaoDelta(
+          data.enderecoDestinoId,
+          data.quantidade,
+        );
+      }
 
-        await ctx.loteRepository.updateQuantidadeDelta(lote.id, data.quantidade);
-        return await ctx.movementRepository.create(data);
-      });
-    }
-
-    // Fallback para tipos não mapeados (registro sem efeito no saldo — apenas auditoria)
-    return await this.movementRepository.create(data);
+      // 6. Por último: registrar Movimentação (adquire lock de ChainPointer)
+      return await ctx.movementRepository.create(data);
+    });
   }
 }

@@ -9,6 +9,7 @@ export interface IAddressRepository {
   findAvailableByZona(tipoZona: string): Promise<Endereco[]>;
   disable(id: number): Promise<Endereco>;
   updateOcupacao(id: number, novaOcupacao: number): Promise<Endereco>;
+  updateOcupacaoDelta(id: number, delta: number): Promise<Endereco>;
   findAll(): Promise<Endereco[]>;
   bloquear(id: number): Promise<Endereco>;
   desbloquear(id: number): Promise<Endereco>;

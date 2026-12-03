@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { IAddressRepository } from '../../../../core/interfaces/repositories/i-address.repository';
+import { DomainException } from '../../../../core/exceptions/domain.exception';
 import { Endereco } from '@prisma/client';
 
 @Injectable()
@@ -50,6 +51,24 @@ export class PrismaAddressRepository implements IAddressRepository {
       where: { id },
       data: { ocupado: novaOcupacao },
     });
+  }
+
+  async updateOcupacaoDelta(id: number, delta: number): Promise<Endereco> {
+    const enderecoDb = await this.prisma.endereco.update({
+      where: { id },
+      data: { ocupado: { increment: delta } },
+    });
+    if (enderecoDb.ocupado < 0) {
+      throw new DomainException(
+        `RN-ARM-001: Ocupação negativa não permitida no endereço ${enderecoDb.codigo}.`,
+      );
+    }
+    if (enderecoDb.ocupado > enderecoDb.capacidade) {
+      throw new DomainException(
+        `RN-ARM-001: Capacidade excedida no endereço ${enderecoDb.codigo}. Capacidade: ${enderecoDb.capacidade}, ocupação resultante: ${enderecoDb.ocupado}.`,
+      );
+    }
+    return enderecoDb;
   }
 
   async bloquear(id: number): Promise<Endereco> {
