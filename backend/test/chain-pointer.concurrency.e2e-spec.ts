@@ -43,9 +43,17 @@ describe('ChainPointer Concurrency (e2e)', () => {
     // Obter endereco
     const end = await prisma.endereco.findFirst();
     enderecoId = end!.id;
+    await prisma.endereco.update({
+      where: { id: enderecoId },
+      data: { ocupado: 50 },
+    });
   });
 
   afterAll(async () => {
+    await prisma.endereco.update({
+      where: { id: enderecoId },
+      data: { ocupado: 0 },
+    });
     await app.close();
   });
   it('deve manter a integridade da cadeia de hash sob alto stress (5 fluxos paralelos)', async () => {

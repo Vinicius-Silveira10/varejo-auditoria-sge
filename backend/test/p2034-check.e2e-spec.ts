@@ -37,6 +37,10 @@ describe('P2034 Concurrency Check (e2e)', () => {
 
     const end = await prisma.endereco.findFirst();
     enderecoOrigemId = end!.id;
+    await prisma.endereco.update({
+      where: { id: enderecoOrigemId },
+      data: { ocupado: 200 },
+    });
 
     const batchRes = await request(app.getHttpServer())
       .post('/batches')
@@ -46,6 +50,10 @@ describe('P2034 Concurrency Check (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.endereco.update({
+      where: { id: enderecoOrigemId },
+      data: { ocupado: 0 },
+    });
     await app.close();
   });
 

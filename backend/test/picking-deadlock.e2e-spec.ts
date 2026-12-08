@@ -45,6 +45,10 @@ describe('Picking Deadlock Concurrency (e2e)', () => {
 
     const end = await prisma.endereco.findFirst();
     enderecoOrigemId = end!.id;
+    await prisma.endereco.update({
+      where: { id: enderecoOrigemId },
+      data: { ocupado: 20 },
+    });
 
     // Criar Lote A (10 unidades) e Lote B (10 unidades)
     const batchResA = await request(app.getHttpServer())
@@ -75,6 +79,10 @@ describe('Picking Deadlock Concurrency (e2e)', () => {
   });
 
   afterAll(async () => {
+    await prisma.endereco.update({
+      where: { id: enderecoOrigemId },
+      data: { ocupado: 0 },
+    });
     await app.close();
   });
 

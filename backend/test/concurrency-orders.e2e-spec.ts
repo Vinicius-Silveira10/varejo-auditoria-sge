@@ -69,6 +69,7 @@ describe('Concurrency Test', () => {
       custoAquisicao: 10,
       usuarioId: 1,
     });
+    await addressRepo.updateOcupacao(address.id, 10);
 
     // 2. Disparar 10 tentativas simultâneas de tirar 2 unidades (Total 20, mas só tem 10)
     const attempts = 10;

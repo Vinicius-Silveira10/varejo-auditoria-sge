@@ -122,6 +122,7 @@ describe('Flow E2E (Integration)', () => {
       enderecoDestinoId: address.id,
       usuarioId: user.id,
     });
+    await addressRepo.updateOcupacao(address.id, 100);
 
     // 3. Criar Pedido (Feature 1)
     const order = await createOrder.execute({

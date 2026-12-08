@@ -102,6 +102,7 @@ describe('Audit & Traceability (Integration)', () => {
       enderecoDestinoId: address.id,
       usuarioId: user.id,
     });
+    await addressRepo.updateOcupacao(address.id, 50);
 
     // 2. Segunda Movimentação (SAIDA)
     const mov2 = await registerMovement.execute({
