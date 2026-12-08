@@ -20,6 +20,7 @@ describe('ExecutePutawayUseCase', () => {
     addressRepo = {
       findById: jest.fn(),
       updateOcupacao: jest.fn(),
+      updateOcupacaoDelta: jest.fn(),
     } as unknown as jest.Mocked<IAddressRepository>;
 
     productRepo = {
@@ -29,13 +30,18 @@ describe('ExecutePutawayUseCase', () => {
     unitOfWork = {
       execute: jest.fn((callback) => {
         const ctx = {
+          loteRepository: batchRepo,
           addressRepository: addressRepo,
+          produtoRepository: productRepo,
           movementRepository: {
-            create: jest.fn().mockResolvedValue({ id: 999, tipo: 'ARMAZENAGEM' }),
+            findByLote: jest.fn().mockResolvedValue([]),
+            create: jest
+              .fn()
+              .mockResolvedValue({ id: 999, tipo: 'ARMAZENAGEM' }),
           },
           lockForUpdate: jest.fn(),
         };
-        return callback(ctx);
+        return callback(ctx as any);
       }),
     } as unknown as jest.Mocked<IUnitOfWork>;
 
@@ -79,7 +85,7 @@ describe('ExecutePutawayUseCase', () => {
 
     expect(result).toEqual({ id: 999, tipo: 'ARMAZENAGEM' });
     expect(unitOfWork.execute).toHaveBeenCalled();
-    expect(addressRepo.updateOcupacao).toHaveBeenCalledWith(5, 50); // 10 + 40
+    expect(addressRepo.updateOcupacaoDelta).toHaveBeenCalledWith(5, 40);
   });
 
   it('deve lançar exceção se tentar armazenar mais do que a pendência do lote', async () => {
@@ -188,8 +194,11 @@ describe('ExecutePutawayUseCase', () => {
 
     unitOfWork.execute.mockImplementationOnce(async (callback) => {
       const ctx = {
+        loteRepository: batchRepo,
         addressRepository: addressRepo,
+        produtoRepository: productRepo,
         movementRepository: {
+          findByLote: jest.fn().mockResolvedValue([]),
           create: jest.fn().mockRejectedValue(new Error('DB Error')),
         },
         lockForUpdate: jest.fn(),
@@ -209,6 +218,6 @@ describe('ExecutePutawayUseCase', () => {
     // A chamada ocorre DENTRO do mock transacional simulado.
     // Em um BD real com UnitOfWork, a exceção aborta o COMMIT e dá ROLLBACK, 
     // garantindo que a alteração de ocupação não seja persistida.
-    expect(addressRepo.updateOcupacao).toHaveBeenCalled();
+    expect(addressRepo.updateOcupacaoDelta).toHaveBeenCalled();
   });
 });
