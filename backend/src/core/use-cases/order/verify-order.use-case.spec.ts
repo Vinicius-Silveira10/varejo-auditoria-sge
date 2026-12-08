@@ -1,10 +1,12 @@
 import { VerifyOrderUseCase } from './verify-order.use-case';
 import { IOrderRepository } from '../../interfaces/repositories/i-order.repository';
+import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
 
 describe('VerifyOrderUseCase', () => {
   let useCase: VerifyOrderUseCase;
   let mockOrderRepo: jest.Mocked<IOrderRepository>;
+  let mockUnitOfWork: jest.Mocked<IUnitOfWork>;
 
   beforeEach(() => {
     mockOrderRepo = {
@@ -18,7 +20,16 @@ describe('VerifyOrderUseCase', () => {
       findByStatus: jest.fn(),
     };
 
-    useCase = new VerifyOrderUseCase(mockOrderRepo);
+    mockUnitOfWork = {
+      execute: jest.fn().mockImplementation(async (callback) => {
+        return await callback({
+          orderRepository: mockOrderRepo,
+          lockForUpdate: jest.fn(),
+        });
+      }),
+    };
+
+    useCase = new VerifyOrderUseCase(mockOrderRepo, mockUnitOfWork);
   });
 
   it('deve conferir pedido de valor normal com apenas 1 conferente', async () => {

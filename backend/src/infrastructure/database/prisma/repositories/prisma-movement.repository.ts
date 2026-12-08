@@ -15,73 +15,50 @@ export class PrismaMovementRepository implements IMovementRepository {
     private readonly hashService: HashService,
   ) {}
 
-  /**
-   * BUG-007 FIX: Obtém o previousHash de forma atômica usando upsert no ChainPointer.
-   * O upsert garante que apenas uma transação por vez obtém e atualiza o ponteiro,
-   * eliminando a race condition de leitura paralela do último registro.
-   */
-  private async atomicGetAndSetHash(
-    tx: Omit<
-      PrismaService,
-      '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'
-    >,
-    newHash: string,
-  ): Promise<string | null> {
-    // Obtém o ponteiro atual com lock explícito FOR UPDATE no banco de dados.
-    // Isso garante que apenas uma transação por vez em todo o pool de conexões do Postgres
-    // possa ler e atualizar o ChainPointer desta tabela, eliminando a corrupção do hash.
-    const rows = await tx.$queryRawUnsafe<{ lastHash: string }[]>(
-      `SELECT "lastHash" FROM "ChainPointer" WHERE tabela = $1 FOR UPDATE`,
-      CHAIN_KEY,
-    );
-
-    let previousHash: string | null = null;
-    
-    if (rows && rows.length > 0) {
-      previousHash = rows[0].lastHash;
-      // Como a linha já existe e está lockada, podemos apenas atualizar via prisma
-      await (tx as any).chainPointer.update({
-        where: { tabela: CHAIN_KEY },
-        data: { lastHash: newHash },
-      });
-    } else {
-      // Cenário do "Bloco Gênese" (primeiro registro). 
-      // Se duas transações chegarem aqui no início, o upsert resolve eventuais concorrências
-      // forçando um retry interno no Prisma ou falhando por constraint, mas a cadeia não bifurca.
-      await (tx as any).chainPointer.upsert({
-        where: { tabela: CHAIN_KEY },
-        update: { lastHash: newHash },
-        create: { tabela: CHAIN_KEY, lastHash: newHash },
-      });
-    }
-
-    return previousHash;
-  }
-
   async create(
     data: Omit<Movimentacao, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
     existingTx?: any,
   ): Promise<Movimentacao> {
-    const execute = async (tx: any) => {
-      // Gera hash temporário para reservar o slot; será sobrescrito logo abaixo
-      const tempHash = this.hashService.generateHash(data, 'TEMP');
-      const previousHash = await this.atomicGetAndSetHash(tx, tempHash);
+    const execute = async (tx: PrismaService): Promise<Movimentacao> => {
+      // Gênese sem P2002: garante linha do ChainPointer antes do SELECT ... FOR UPDATE
+      if (typeof tx.$executeRawUnsafe === 'function') {
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "ChainPointer" ("tabela", "lastHash", "updatedAt") VALUES ($1, NULL, NOW()) ON CONFLICT ("tabela") DO NOTHING`,
+          CHAIN_KEY,
+        );
+      }
+
+      const rows = await tx.$queryRawUnsafe<Array<{ lastHash: string | null }>>(
+        `SELECT "lastHash" FROM "ChainPointer" WHERE tabela = $1 FOR UPDATE`,
+        CHAIN_KEY,
+      );
+
+      const previousHash = rows && rows.length > 0 ? rows[0].lastHash : null;
       const hash = this.hashService.generateHash(data, previousHash);
 
-      // Atualiza o ChainPointer com o hash real
-      await (tx as any).chainPointer.update({
-        where: { tabela: CHAIN_KEY },
-        data: { lastHash: hash },
-      });
+      if (rows && rows.length > 0) {
+        await tx.chainPointer.update({
+          where: { tabela: CHAIN_KEY },
+          data: { lastHash: hash },
+        });
+      } else {
+        await tx.chainPointer.upsert({
+          where: { tabela: CHAIN_KEY },
+          update: { lastHash: hash },
+          create: { tabela: CHAIN_KEY, lastHash: hash },
+        });
+      }
 
-      return (tx as any).movimentacao.create({
+      return tx.movimentacao.create({
         data: { ...data, hash, previousHash },
       });
     };
 
-    if (existingTx) return execute(existingTx);
-    if (typeof this.prisma.$transaction !== 'function') return execute(this.prisma);
-    return this.prisma.$transaction(execute);
+    if (existingTx) return execute(existingTx as PrismaService);
+    if (typeof this.prisma.$transaction !== 'function') {
+      return execute(this.prisma);
+    }
+    return this.prisma.$transaction((tx) => execute(tx as PrismaService));
   }
 
   async findByLote(loteId: number): Promise<Movimentacao[]> {

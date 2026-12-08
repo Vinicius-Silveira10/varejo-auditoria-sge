@@ -1,13 +1,24 @@
-import { IOrderRepository } from '../../interfaces/repositories/i-order.repository';
+import {
+  IOrderRepository,
+  PedidoExpedicaoWithItems,
+} from '../../interfaces/repositories/i-order.repository';
+import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { PedidoExpedicao } from '@prisma/client';
-import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
+import {
+  DomainException,
+  NotFoundException,
+} from '../../exceptions/domain.exception';
 
 export class CloseOrderUseCase {
-  constructor(private readonly orderRepository: IOrderRepository) {}
+  constructor(
+    private readonly orderRepository: IOrderRepository,
+    private readonly unitOfWork: IUnitOfWork,
+  ) {}
 
-  async execute(pedidoId: number): Promise<PedidoExpedicao> {
-    const pedido = await this.orderRepository.findById(pedidoId);
-
+  private validateOrder(
+    pedido: PedidoExpedicaoWithItems | null,
+    pedidoId: number,
+  ): asserts pedido is PedidoExpedicaoWithItems {
     if (!pedido) {
       throw new NotFoundException(`Pedido com ID ${pedidoId} não encontrado.`);
     }
@@ -37,8 +48,21 @@ export class CloseOrderUseCase {
         `RN-EXP-002: Não é possível expedir o pedido. Existem itens com picking pendente: ${detalhes}`,
       );
     }
+  }
 
-    // Se todos os itens estão separados corretamente, atualiza para EXPEDIDO
-    return this.orderRepository.updateStatus(pedidoId, 'EXPEDIDO');
+  async execute(pedidoId: number): Promise<PedidoExpedicao> {
+    // Pré-checagem fail-fast fora do UnitOfWork
+    const pedido = await this.orderRepository.findById(pedidoId);
+    this.validateOrder(pedido, pedidoId);
+
+    return await this.unitOfWork.execute(async (ctx) => {
+      await ctx.lockForUpdate('PedidoExpedicao', pedidoId);
+
+      const pedidoAtual = await ctx.orderRepository.findById(pedidoId);
+      this.validateOrder(pedidoAtual, pedidoId);
+
+      // Se todos os itens estão separados corretamente, atualiza para EXPEDIDO
+      return await ctx.orderRepository.updateStatus(pedidoId, 'EXPEDIDO');
+    });
   }
 }

@@ -74,14 +74,15 @@ describe('PrismaMovementRepository', () => {
       ...movRequest,
     };
 
-    hashService.generateHash
-      .mockReturnValueOnce('tempHash') // primeira chamada: hash temporário
-      .mockReturnValueOnce('novoHash'); // segunda chamada: hash real
+    hashService.generateHash.mockReturnValueOnce('novoHash');
     (prismaService.movimentacao.create as jest.Mock).mockResolvedValue(
       mockResult,
     );
 
     const result = await repository.create(movRequest);
+
+    expect(hashService.generateHash).toHaveBeenCalledTimes(1);
+    expect((prismaService as any).chainPointer.update).toHaveBeenCalledTimes(1);
 
     expect(prismaService.movimentacao.create).toHaveBeenCalledWith({
       data: {
@@ -143,9 +144,7 @@ describe('PrismaMovementRepository', () => {
       ...movRequest,
     };
 
-    hashService.generateHash
-      .mockReturnValueOnce('hashTemp')
-      .mockReturnValueOnce('hashPrimeiro');
+    hashService.generateHash.mockReturnValueOnce('hashPrimeiro');
     (prismaService.movimentacao.create as jest.Mock).mockResolvedValue(
       mockResult,
     );

@@ -1,6 +1,10 @@
 import { IOrderRepository } from '../../interfaces/repositories/i-order.repository';
+import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { PedidoExpedicao } from '@prisma/client';
-import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
+import {
+  DomainException,
+  NotFoundException,
+} from '../../exceptions/domain.exception';
 
 export interface VerifyOrderRequest {
   pedidoId: number;
@@ -11,13 +15,19 @@ export interface VerifyOrderRequest {
 export class VerifyOrderUseCase {
   private readonly LIMIAR_ALTO_VALOR = 10000.0; // Parametrizado como 10 mil para RN-EXP-003
 
-  constructor(private readonly orderRepository: IOrderRepository) {}
+  constructor(
+    private readonly orderRepository: IOrderRepository,
+    private readonly unitOfWork: IUnitOfWork,
+  ) {}
 
-  async execute(request: VerifyOrderRequest): Promise<PedidoExpedicao> {
-    const pedido = await this.orderRepository.findById(request.pedidoId);
-
+  private validateOrder(
+    pedido: PedidoExpedicao | null,
+    request: VerifyOrderRequest,
+  ): asserts pedido is PedidoExpedicao {
     if (!pedido) {
-      throw new NotFoundException(`Pedido com ID ${request.pedidoId} não encontrado.`);
+      throw new NotFoundException(
+        `Pedido com ID ${request.pedidoId} não encontrado.`,
+      );
     }
 
     if (pedido.status === 'CONFERIDO' || pedido.status === 'EXPEDIDO') {
@@ -39,11 +49,24 @@ export class VerifyOrderUseCase {
         );
       }
     }
+  }
 
-    return this.orderRepository.updateConferentes(
-      request.pedidoId,
-      request.conferente1Id,
-      request.conferente2Id,
-    );
+  async execute(request: VerifyOrderRequest): Promise<PedidoExpedicao> {
+    // Pré-checagem fail-fast fora do UnitOfWork
+    const pedido = await this.orderRepository.findById(request.pedidoId);
+    this.validateOrder(pedido, request);
+
+    return await this.unitOfWork.execute(async (ctx) => {
+      await ctx.lockForUpdate('PedidoExpedicao', request.pedidoId);
+
+      const pedidoAtual = await ctx.orderRepository.findById(request.pedidoId);
+      this.validateOrder(pedidoAtual, request);
+
+      return await ctx.orderRepository.updateConferentes(
+        request.pedidoId,
+        request.conferente1Id,
+        request.conferente2Id,
+      );
+    });
   }
 }

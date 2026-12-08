@@ -1,10 +1,12 @@
 import { CloseOrderUseCase } from './close-order.use-case';
 import { IOrderRepository } from '../../interfaces/repositories/i-order.repository';
+import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
 
 describe('CloseOrderUseCase', () => {
   let useCase: CloseOrderUseCase;
   let mockOrderRepo: jest.Mocked<IOrderRepository>;
+  let mockUnitOfWork: jest.Mocked<IUnitOfWork>;
 
   beforeEach(() => {
     mockOrderRepo = {
@@ -18,7 +20,16 @@ describe('CloseOrderUseCase', () => {
       findByStatus: jest.fn(),
     };
 
-    useCase = new CloseOrderUseCase(mockOrderRepo);
+    mockUnitOfWork = {
+      execute: jest.fn().mockImplementation(async (callback) => {
+        return await callback({
+          orderRepository: mockOrderRepo,
+          lockForUpdate: jest.fn(),
+        });
+      }),
+    };
+
+    useCase = new CloseOrderUseCase(mockOrderRepo, mockUnitOfWork);
   });
 
   it('deve expedir o pedido se todos os itens foram separados corretamente', async () => {

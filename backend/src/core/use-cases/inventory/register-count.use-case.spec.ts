@@ -4,6 +4,7 @@ import { IBatchRepository } from '../../interfaces/repositories/i-batch.reposito
 import { RequestAdjustmentUseCase } from '../adjustment/request-adjustment.use-case';
 import { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
 import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
+import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { ConflictException, NotFoundException } from '../../exceptions/domain.exception';
 
 describe('RegisterCountUseCase', () => {
@@ -13,6 +14,7 @@ describe('RegisterCountUseCase', () => {
   let mockReqAdjUseCase: jest.Mocked<RequestAdjustmentUseCase>;
   let mockAddressRepo: jest.Mocked<IAddressRepository>;
   let mockMovementRepo: jest.Mocked<IMovementRepository>;
+  let mockUnitOfWork: jest.Mocked<IUnitOfWork>;
 
   beforeEach(() => {
     mockCountRepo = {
@@ -48,6 +50,17 @@ describe('RegisterCountUseCase', () => {
     mockMovementRepo = {
       findByLote: jest.fn().mockResolvedValue([]),
     } as any;
+    mockUnitOfWork = {
+      execute: jest.fn().mockImplementation(async (callback) => {
+        return await callback({
+          inventoryCountRepository: mockCountRepo,
+          loteRepository: mockBatchRepo,
+          addressRepository: mockAddressRepo,
+          movementRepository: mockMovementRepo,
+          lockForUpdate: jest.fn(),
+        });
+      }),
+    };
 
     useCase = new RegisterCountUseCase(
       mockCountRepo,
@@ -55,6 +68,7 @@ describe('RegisterCountUseCase', () => {
       mockReqAdjUseCase,
       mockAddressRepo,
       mockMovementRepo,
+      mockUnitOfWork,
     );
   });
 

@@ -24,17 +24,17 @@ import { PrismaMovementRepository } from '../database/prisma/repositories/prisma
   providers: [
     {
       provide: CloseOrderUseCase,
-      useFactory: (orderRepo: IOrderRepository) => {
-        return new CloseOrderUseCase(orderRepo);
+      useFactory: (orderRepo: IOrderRepository, unitOfWork: IUnitOfWork) => {
+        return new CloseOrderUseCase(orderRepo, unitOfWork);
       },
-      inject: ['IOrderRepository'],
+      inject: ['IOrderRepository', 'IUnitOfWork'],
     },
     {
       provide: VerifyOrderUseCase,
-      useFactory: (orderRepo: IOrderRepository) => {
-        return new VerifyOrderUseCase(orderRepo);
+      useFactory: (orderRepo: IOrderRepository, unitOfWork: IUnitOfWork) => {
+        return new VerifyOrderUseCase(orderRepo, unitOfWork);
       },
-      inject: ['IOrderRepository'],
+      inject: ['IOrderRepository', 'IUnitOfWork'],
     },
     {
       provide: CreateOrderUseCase,

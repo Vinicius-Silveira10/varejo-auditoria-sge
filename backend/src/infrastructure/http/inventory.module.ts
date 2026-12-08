@@ -69,6 +69,7 @@ import { PrismaModule } from '../database/prisma/prisma.module';
         reqAdjUseCase: RequestAdjustmentUseCase,
         addressRepo: IAddressRepository,
         movRepo: IMovementRepository,
+        uow: IUnitOfWork,
       ) => {
         return new RegisterCountUseCase(
           countRepo,
@@ -76,6 +77,7 @@ import { PrismaModule } from '../database/prisma/prisma.module';
           reqAdjUseCase,
           addressRepo,
           movRepo,
+          uow,
         );
       },
       inject: [
@@ -84,6 +86,7 @@ import { PrismaModule } from '../database/prisma/prisma.module';
         RequestAdjustmentUseCase,
         'IAddressRepository',
         'IMovementRepository',
+        'IUnitOfWork',
       ],
     },
     {

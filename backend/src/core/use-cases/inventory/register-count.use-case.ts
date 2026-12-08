@@ -3,7 +3,11 @@ import { IBatchRepository } from '../../interfaces/repositories/i-batch.reposito
 import { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
 import { RequestAdjustmentUseCase } from '../adjustment/request-adjustment.use-case';
 import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
-import { ConflictException, NotFoundException } from '../../exceptions/domain.exception';
+import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
+import {
+  ConflictException,
+  NotFoundException,
+} from '../../exceptions/domain.exception';
 
 export interface RegisterCountDto {
   contagemId: number;
@@ -19,9 +23,11 @@ export class RegisterCountUseCase {
     private readonly requestAdjustmentUseCase: RequestAdjustmentUseCase,
     private readonly addressRepository: IAddressRepository,
     private readonly movementRepository: IMovementRepository,
+    private readonly unitOfWork: IUnitOfWork,
   ) {}
 
   async execute(dto: RegisterCountDto) {
+    // Pré-checagem fail-fast fora do UnitOfWork
     const contagem = await this.inventoryCountRepository.findById(
       dto.contagemId,
     );
@@ -34,63 +40,102 @@ export class RegisterCountUseCase {
       throw new ConflictException('Esta contagem já foi registrada.');
     }
 
-    const delta = dto.quantidadeFisica - contagem.quantidadeTeorica;
-    const deltaPercent =
-      contagem.quantidadeTeorica > 0
-        ? Math.abs(delta / contagem.quantidadeTeorica) * 100
-        : delta !== 0
-          ? 100
-          : 0;
+    return await this.unitOfWork.execute(async (ctx) => {
+      // Ordem global: ContagemInventario -> Lote -> Endereco
+      await ctx.lockForUpdate('ContagemInventario', dto.contagemId);
 
-    let status = 'CONCLUIDO';
-    let ajusteResult = null;
-    let recontagemExigida = false;
+      const contagemAtual = await ctx.inventoryCountRepository.findById(
+        dto.contagemId,
+      );
+      if (!contagemAtual) {
+        throw new NotFoundException('Contagem não encontrada.');
+      }
+      if (contagemAtual.status !== 'PENDENTE') {
+        throw new ConflictException('Esta contagem já foi registrada.');
+      }
 
-    if (delta !== 0) {
-      // RN-INV-002: Recontagem obrigatória se Δ > 0,5%
-      if (deltaPercent > 0.5 && !dto.isRecontagem) {
-        status = 'RECONTAGEM';
-        recontagemExigida = true;
-      } else {
-        status = 'DIVERGENTE';
-        // Dispara solicitação de ajuste (PRC-AJU-005)
-        ajusteResult = await this.requestAdjustmentUseCase.execute({
-          loteId: contagem.loteId,
+      const delta = dto.quantidadeFisica - contagemAtual.quantidadeTeorica;
+      const deltaPercent =
+        contagemAtual.quantidadeTeorica > 0
+          ? Math.abs(delta / contagemAtual.quantidadeTeorica) * 100
+          : delta !== 0
+            ? 100
+            : 0;
+
+      let status = 'CONCLUIDO';
+      let recontagemExigida = false;
+
+      if (delta !== 0) {
+        // RN-INV-002: Recontagem obrigatória se Δ > 0,5%
+        if (deltaPercent > 0.5 && !dto.isRecontagem) {
+          status = 'RECONTAGEM';
+          recontagemExigida = true;
+        } else {
+          status = 'DIVERGENTE';
+        }
+      }
+
+      await ctx.lockForUpdate('Lote', contagemAtual.loteId);
+
+      let enderecoId: number | null | undefined;
+      if (!recontagemExigida) {
+        const movements = await ctx.movementRepository.findByLote(
+          contagemAtual.loteId,
+        );
+        const lastMov = movements.find(
+          (m) => m.enderecoDestinoId || m.enderecoOrigemId,
+        );
+        enderecoId = lastMov?.enderecoDestinoId || lastMov?.enderecoOrigemId;
+        if (enderecoId) {
+          await ctx.lockForUpdate('Endereco', enderecoId);
+        }
+      }
+
+      const contagemAtualizada = await ctx.inventoryCountRepository.updateCount(
+        contagemAtual.id ?? dto.contagemId,
+        dto.quantidadeFisica,
+        status,
+      );
+
+      // RN-INV-006: Desbloqueia lote/endereço ANTES de solicitar ajuste
+      if (!recontagemExigida) {
+        if (enderecoId) {
+          await ctx.addressRepository.desbloquear(enderecoId);
+        }
+        await ctx.loteRepository.updateInventarioStatus(
+          contagemAtual.loteId,
+          false,
+        );
+      }
+
+      let ajusteResult: unknown = null;
+      if (status === 'DIVERGENTE') {
+        const adjustmentPayload = {
+          loteId: contagemAtual.loteId,
           quantidadeDelta: delta,
           motivo: 'Divergência de Inventário',
           solicitanteId: dto.usuarioId,
-        });
-      }
-    }
-
-    const contagemAtualizada = await this.inventoryCountRepository.updateCount(
-      contagem.id as number,
-      dto.quantidadeFisica,
-      status,
-    );
-
-    // RN-INV-006: Só desbloqueia se a contagem for final (não exige recontagem)
-    if (!recontagemExigida) {
-      // Identificar o endereço associado ao lote (via movimentos) e desbloqueá-lo
-      const movements = await this.movementRepository.findByLote(
-        contagem.loteId,
-      );
-      const lastMov = movements.find(
-        (m) => m.enderecoDestinoId || m.enderecoOrigemId,
-      );
-      const enderecoId =
-        lastMov?.enderecoDestinoId || lastMov?.enderecoOrigemId;
-      if (enderecoId) {
-        await this.addressRepository.desbloquear(enderecoId);
+        };
+        if (this.requestAdjustmentUseCase instanceof RequestAdjustmentUseCase) {
+          ajusteResult = await new RequestAdjustmentUseCase(
+            ctx.adjustmentRepository,
+            ctx.loteRepository,
+            ctx.produtoRepository,
+          ).execute(adjustmentPayload);
+        } else {
+          const fallback = this.requestAdjustmentUseCase as Pick<
+            RequestAdjustmentUseCase,
+            'execute'
+          >;
+          ajusteResult = await fallback.execute(adjustmentPayload);
+        }
       }
 
-      await this.batchRepository.updateInventarioStatus(contagem.loteId, false);
-    }
-
-    return {
-      contagem: contagemAtualizada,
-      ajusteSugerido: ajusteResult,
-      recontagemExigida,
-    };
+      return {
+        contagem: contagemAtualizada,
+        ajusteSugerido: ajusteResult,
+        recontagemExigida,
+      };
+    });
   }
 }
