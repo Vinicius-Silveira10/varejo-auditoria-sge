@@ -589,4 +589,335 @@ describe('PickOrderUseCase', () => {
       // O UseCase deve processar a array do find normalmente, mas arremessar RN-EXP-007 de dentro do bloco do UoW
       await expect(buildUseCase().execute(13, 99)).rejects.toThrow('venceu durante a operação (TOCTOU interceptado no lock)');
     });
+
+  describe('T-006 — Ordem global de locks, agregação multi-lote e TOCTOU pós-lock', () => {
+    type PedidoRecord = NonNullable<
+      Awaited<ReturnType<IOrderRepository['findById']>>
+    >;
+    type LoteRecord = NonNullable<
+      Awaited<ReturnType<IBatchRepository['findById']>>
+    >;
+    type EnderecoRecord = NonNullable<
+      Awaited<ReturnType<IAddressRepository['findById']>>
+    >;
+    type AlocacaoRecord = Awaited<
+      ReturnType<IMovementRepository['findAllocationByLote']>
+    >[number];
+    type UowCtx = Parameters<Parameters<IUnitOfWork['execute']>[0]>[0];
+
+    let typedOrderRepo: jest.Mocked<IOrderRepository>;
+    let typedBatchRepo: jest.Mocked<IBatchRepository>;
+    let typedMovRepo: jest.Mocked<IMovementRepository>;
+    let typedAddrRepo: jest.Mocked<IAddressRepository>;
+    let typedLockForUpdate: jest.Mock<Promise<void>, [string, number | string]>;
+    let typedUseCase: PickOrderUseCase;
+
+    const makePedido = (
+      overrides: Partial<PedidoRecord> = {},
+    ): PedidoRecord => ({
+      id: 77,
+      codigoPedido: 'PED-T006',
+      status: 'PENDENTE',
+      valorTotal: 600,
+      criadoEm: new Date('2026-01-01T00:00:00.000Z'),
+      atualizadoEm: new Date('2026-01-01T00:00:00.000Z'),
+      conferente1Id: null,
+      conferente2Id: null,
+      itens: [
+        {
+          id: 700,
+          pedidoId: 77,
+          produtoId: 10,
+          quantidadeSolicitada: 60,
+          quantidadeSeparada: 10,
+        },
+      ],
+      ...overrides,
+    });
+
+    const makeLote = (overrides: Partial<LoteRecord> = {}): LoteRecord => ({
+      id: 10,
+      numeroLote: 'LOTE-T006',
+      produtoId: 10,
+      quantidade: 50,
+      validade: null,
+      ativo: true,
+      emInventario: false,
+      notaFiscalId: null,
+      evidenciaUrl: null,
+      ...overrides,
+    });
+
+    const makeEndereco = (
+      overrides: Partial<EnderecoRecord> = {},
+    ): EnderecoRecord => ({
+      id: 15,
+      codigo: 'END-15',
+      zona: 'A',
+      tipoZona: 'SECO',
+      capacidade: 100,
+      ocupado: 50,
+      ativo: true,
+      bloqueado: false,
+      ...overrides,
+    });
+
+    beforeEach(() => {
+      typedOrderRepo = {
+        create: jest.fn(),
+        findById: jest.fn(),
+        updateStatus: jest.fn().mockResolvedValue({}),
+        updateItemSeparado: jest.fn().mockResolvedValue({}),
+        findAll: jest.fn(),
+        findByStatus: jest.fn(),
+        updateConferentes: jest.fn(),
+        getOtifMetrics: jest.fn(),
+      } as unknown as jest.Mocked<IOrderRepository>;
+
+      typedBatchRepo = {
+        create: jest.fn(),
+        findById: jest.fn(),
+        findAvailableByProduct: jest.fn(),
+        updateQuantidade: jest.fn(),
+        updateQuantidadeDelta: jest
+          .fn()
+          .mockImplementation((id: number) =>
+            Promise.resolve(makeLote({ id, quantidade: 10 })),
+          ),
+        updateInventarioStatus: jest.fn(),
+        countByNotaFiscal: jest.fn(),
+        getDeadStockKpi: jest.fn(),
+        findExpiring: jest.fn(),
+        findActiveWithBalance: jest.fn(),
+        findByNumeroLote: jest.fn(),
+      };
+
+      typedMovRepo = {
+        create: jest.fn().mockResolvedValue({ id: 1 }),
+        findByLote: jest.fn(),
+        findAllOrdered: jest.fn(),
+        findPaginatedOrdered: jest.fn(),
+        countAll: jest.fn(),
+        getMovementQuantitiesByProduct: jest.fn(),
+        purgeBefore: jest.fn(),
+        findAllocationByLote: jest.fn().mockResolvedValue([]),
+      };
+
+      typedAddrRepo = {
+        create: jest.fn(),
+        findById: jest.fn(),
+        findByCodigo: jest.fn(),
+        findAvailableByZona: jest.fn(),
+        disable: jest.fn(),
+        updateOcupacao: jest.fn(),
+        updateOcupacaoDelta: jest
+          .fn()
+          .mockImplementation((id: number) =>
+            Promise.resolve(makeEndereco({ id, ocupado: 10 })),
+          ),
+        findAll: jest.fn(),
+        bloquear: jest.fn(),
+        desbloquear: jest.fn(),
+        aggregateOccupationByZone: jest.fn(),
+      };
+
+      typedLockForUpdate = jest
+        .fn<Promise<void>, [string, number | string]>()
+        .mockResolvedValue(undefined);
+
+      const typedUow: IUnitOfWork = {
+        execute: <T>(cb: (ctx: UowCtx) => Promise<T>): Promise<T> =>
+          cb({
+            orderRepository: typedOrderRepo,
+            loteRepository: typedBatchRepo,
+            movementRepository: typedMovRepo,
+            addressRepository: typedAddrRepo,
+            lockForUpdate: typedLockForUpdate,
+          } as unknown as UowCtx),
+      };
+
+      typedUseCase = new PickOrderUseCase(
+        typedOrderRepo,
+        typedBatchRepo,
+        typedMovRepo,
+        typedUow,
+        typedAddrRepo,
+      );
+    });
+
+    it('deve agregar quantidadeSeparada multi-lote (somando prévia) e respeitar ordem global de locks Pedido -> Lotes ASC -> Enderecos ASC -> writes -> ChainPointer', async () => {
+      const hoje = Date.now();
+      const lote30 = makeLote({
+        id: 30,
+        numeroLote: 'L-30',
+        quantidade: 20,
+        validade: new Date(hoje + 30 * 86400000),
+      });
+      const lote10 = makeLote({
+        id: 10,
+        numeroLote: 'L-10',
+        quantidade: 40,
+        validade: new Date(hoje + 90 * 86400000),
+      });
+
+      typedOrderRepo.findById.mockResolvedValue(makePedido());
+      typedBatchRepo.findAvailableByProduct.mockResolvedValue([lote30, lote10]);
+      typedBatchRepo.findById.mockImplementation((id: number) =>
+        Promise.resolve(id === 30 ? lote30 : lote10),
+      );
+      typedMovRepo.findAllocationByLote.mockImplementation((loteId: number) => {
+        const list: AlocacaoRecord[] =
+          loteId === 30
+            ? [{ enderecoId: 40, quantidadeAlocada: 20 }]
+            : [{ enderecoId: 15, quantidadeAlocada: 40 }];
+        return Promise.resolve(list);
+      });
+      typedAddrRepo.findById.mockImplementation((id: number) =>
+        Promise.resolve(makeEndereco({ id, codigo: `END-${id}`, ocupado: 40 })),
+      );
+
+      await typedUseCase.execute(77, 99);
+
+      // Ordem determinística: PedidoExpedicao -> Lote 10 -> Lote 30 -> Endereco 15 -> Endereco 40
+      expect(typedLockForUpdate.mock.calls).toEqual([
+        ['PedidoExpedicao', 77],
+        ['Lote', 10],
+        ['Lote', 30],
+        ['Endereco', 15],
+        ['Endereco', 40],
+      ]);
+
+      const lastLockOrder = typedLockForUpdate.mock.invocationCallOrder[4];
+      const firstBatchUpdate =
+        typedBatchRepo.updateQuantidadeDelta.mock.invocationCallOrder[0];
+      const firstAddrUpdate =
+        typedAddrRepo.updateOcupacaoDelta.mock.invocationCallOrder[0];
+      const firstMovCreate = typedMovRepo.create.mock.invocationCallOrder[0];
+
+      expect(lastLockOrder).toBeLessThan(firstBatchUpdate);
+      expect(firstBatchUpdate).toBeLessThan(firstAddrUpdate);
+      expect(firstAddrUpdate).toBeLessThan(firstMovCreate);
+
+      // Agregação multi-lote: prévia (10) + Lote 30 (20) + Lote 10 (30) = 60 em 1 única chamada
+      expect(typedOrderRepo.updateItemSeparado.mock.calls).toEqual([[700, 60]]);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toEqual([
+        [15, -30],
+        [40, -20],
+      ]);
+      expect(typedAddrRepo.updateOcupacao.mock.calls).toHaveLength(0);
+    });
+
+    it('TOCTOU pós-lock: deve bloquear RN-EXP-002, RN-INV-006 (lote/endereço), ativo === false e NotFoundException sem mutações', async () => {
+      const pedidoOk = makePedido({
+        itens: [
+          {
+            id: 700,
+            pedidoId: 77,
+            produtoId: 10,
+            quantidadeSolicitada: 20,
+            quantidadeSeparada: 0,
+          },
+        ],
+      });
+      const loteOk = makeLote({ id: 10, quantidade: 50 });
+      const endOk = makeEndereco({ id: 15, ocupado: 50 });
+
+      typedBatchRepo.findAvailableByProduct.mockResolvedValue([loteOk]);
+      typedMovRepo.findAllocationByLote.mockResolvedValue([
+        { enderecoId: 15, quantidadeAlocada: 50 },
+      ]);
+
+      // 1. RN-EXP-002 pós-lock (PENDENTE -> SEPARACAO)
+      typedOrderRepo.findById
+        .mockResolvedValueOnce(pedidoOk)
+        .mockResolvedValueOnce(makePedido({ status: 'SEPARACAO' }));
+      await expect(typedUseCase.execute(77, 99)).rejects.toThrow('RN-EXP-002');
+
+      // 2. Lote emInventario pós-lock (RN-INV-006)
+      typedOrderRepo.findById.mockResolvedValue(pedidoOk);
+      typedBatchRepo.findById.mockResolvedValueOnce(
+        makeLote({ id: 10, emInventario: true }),
+      );
+      await expect(typedUseCase.execute(77, 99)).rejects.toThrow('RN-INV-006');
+
+      // 3. Lote ativo === false pós-lock
+      typedBatchRepo.findById.mockResolvedValueOnce(
+        makeLote({ id: 10, ativo: false }),
+      );
+      await expect(typedUseCase.execute(77, 99)).rejects.toBeInstanceOf(
+        DomainException,
+      );
+
+      // 4. Lote inexistente pós-lock (NotFoundException)
+      typedBatchRepo.findById.mockResolvedValueOnce(null);
+      await expect(typedUseCase.execute(77, 99)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+
+      // 5. Endereço bloqueado pós-lock (RN-INV-006)
+      typedBatchRepo.findById.mockResolvedValue(loteOk);
+      typedAddrRepo.findById.mockResolvedValueOnce(
+        makeEndereco({ id: 15, bloqueado: true }),
+      );
+      await expect(typedUseCase.execute(77, 99)).rejects.toThrow('RN-INV-006');
+
+      // 6. Endereço ativo === false pós-lock
+      typedAddrRepo.findById.mockResolvedValueOnce(
+        makeEndereco({ id: 15, ativo: false }),
+      );
+      await expect(typedUseCase.execute(77, 99)).rejects.toBeInstanceOf(
+        DomainException,
+      );
+
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+      expect(endOk.ocupado).toBe(50);
+    });
+
+    it('TOCTOU pós-lock ADR-001: deve bloquear queda de alocação física, queda de saldo em doca e ocupado < decremento (RN-ARM-001)', async () => {
+      const pedido25 = makePedido({
+        itens: [
+          {
+            id: 700,
+            pedidoId: 77,
+            produtoId: 10,
+            quantidadeSolicitada: 25,
+            quantidadeSeparada: 0,
+          },
+        ],
+      });
+      const lote50 = makeLote({ id: 10, quantidade: 50 });
+
+      typedOrderRepo.findById.mockResolvedValue(pedido25);
+      typedBatchRepo.findAvailableByProduct.mockResolvedValue([lote50]);
+      typedBatchRepo.findById.mockResolvedValue(lote50);
+
+      // 1. Queda de alocação física pós-lock (30 antes -> 10 pós-lock ao retirar 25)
+      typedMovRepo.findAllocationByLote
+        .mockResolvedValueOnce([{ enderecoId: 15, quantidadeAlocada: 30 }])
+        .mockResolvedValueOnce([{ enderecoId: 15, quantidadeAlocada: 10 }]);
+      await expect(typedUseCase.execute(77, 99)).rejects.toThrow('RN-ARM-001');
+
+      // 2. Queda de saldo em doca (cross-docking) pós-lock:
+      // pré-check sem alocação (planeja 25 cross-dock); pós-lock 40 alocados -> saldoDoca = 50 - 40 = 10 < 25
+      typedMovRepo.findAllocationByLote
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ enderecoId: 15, quantidadeAlocada: 40 }]);
+      await expect(typedUseCase.execute(77, 99)).rejects.toThrow('RN-ARM-001');
+
+      // 3. Endereço ocupado < decremento pós-lock (ocupado 10 < decremento 25)
+      typedMovRepo.findAllocationByLote.mockResolvedValue([
+        { enderecoId: 15, quantidadeAlocada: 30 },
+      ]);
+      typedAddrRepo.findById.mockResolvedValueOnce(
+        makeEndereco({ id: 15, ocupado: 10 }),
+      );
+      await expect(typedUseCase.execute(77, 99)).rejects.toThrow('RN-ARM-001');
+
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
+      expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
+      expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+    });
+  });
 });
