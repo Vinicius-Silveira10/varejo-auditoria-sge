@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import { validateEnv } from './config/env.validation';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { AppModule } from './app.module';
@@ -14,6 +14,7 @@ async function bootstrap() {
   process.env.DATABASE_URL = env.DATABASE_URL;
 
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
 
   // CORS: origens explícitas lidas de ALLOWED_ORIGINS (separadas por vírgula).
   // NUNCA usar wildcard com credentials: true — browsers rejeitam por spec.
@@ -41,4 +42,11 @@ async function bootstrap() {
 
   await app.listen(env.PORT);
 }
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  const logger = new Logger('Bootstrap');
+  logger.error(
+    'Falha crítica ao iniciar a aplicação.',
+    error instanceof Error ? error.stack : String(error),
+  );
+  process.exit(1);
+});

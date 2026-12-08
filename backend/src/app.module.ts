@@ -18,6 +18,7 @@ import { OrderModule } from './infrastructure/http/order.module';
 import { CostModule } from './infrastructure/http/cost.module';
 import { DashboardModule } from './infrastructure/http/dashboard.module';
 import { WebsocketModule } from './infrastructure/websocket/websocket.module';
+import { QueueModule } from './infrastructure/queue/queue.module';
 import { JwtAuthGuard } from './infrastructure/security/jwt-auth.guard';
 import { RolesGuard } from './infrastructure/security/roles.guard';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -44,8 +45,28 @@ import { CustomThrottlerGuard } from './infrastructure/security/custom-throttler
       redis: {
         host: process.env.REDIS_HOST || 'localhost',
         port: Number(process.env.REDIS_PORT) || 6379,
+        connectTimeout: 5000,
+        maxRetriesPerRequest: 3,
+        enableReadyCheck: false,
+        retryStrategy: (times: number) => {
+          if (times > 5) {
+            return null;
+          }
+          return Math.min(times * 200, 2000);
+        },
+      },
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: {
+          type: 'exponential',
+          delay: 1000,
+        },
+        timeout: 30000,
+        removeOnComplete: 100,
+        removeOnFail: 200,
       },
     }),
+    QueueModule,
     ThrottlerModule.forRoot([
       {
         name: 'default',
