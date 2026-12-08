@@ -59,7 +59,11 @@ describe('PickOrderUseCase', () => {
 
     mockBatchRepo = {
       findAvailableByProduct: jest.fn(),
-      findById: jest.fn(),
+      findById: jest.fn().mockImplementation(async (id: number) => {
+        const disponiveis =
+          (await mockBatchRepo.findAvailableByProduct(0)) ?? [];
+        return disponiveis.find((b) => b.id === id) ?? null;
+      }),
       create: jest.fn(),
       updateQuantidade: jest.fn(),
       updateQuantidadeDelta: jest.fn().mockResolvedValue({}),
@@ -79,6 +83,7 @@ describe('PickOrderUseCase', () => {
     mockAddressRepo = {
       findById: jest.fn(),
       updateOcupacao: jest.fn().mockResolvedValue({}),
+      updateOcupacaoDelta: jest.fn().mockResolvedValue({}),
     } as any;
 
     mockUnitOfWork = buildUnitOfWork(
@@ -118,7 +123,7 @@ describe('PickOrderUseCase', () => {
     );
 
     // Nenhum endereço deve ter sido decrementado
-    expect(mockAddressRepo.updateOcupacao).not.toHaveBeenCalled();
+    expect(mockAddressRepo.updateOcupacaoDelta).not.toHaveBeenCalled();
   });
 
   // =========================================================================
@@ -158,12 +163,12 @@ describe('PickOrderUseCase', () => {
     // Validação da ORDEM ESTRITA: O lock deve ocorrer ANTES de qualquer update de lote, endereco ou insert de movimentacao
     const lockOrder = mockLockForUpdate.mock.invocationCallOrder[0];
     const updateLoteOrder = mockBatchRepo.updateQuantidadeDelta.mock.invocationCallOrder[0];
+    const updateAddressOrder = mockAddressRepo.updateOcupacaoDelta.mock.invocationCallOrder[0];
     const createMovOrder = mockMovRepo.create.mock.invocationCallOrder[0];
-    const updateAddressOrder = mockAddressRepo.updateOcupacao.mock.invocationCallOrder[0];
 
     expect(lockOrder).toBeLessThan(updateLoteOrder);
-    expect(updateLoteOrder).toBeLessThan(createMovOrder);
-    expect(createMovOrder).toBeLessThan(updateAddressOrder);
+    expect(updateLoteOrder).toBeLessThan(updateAddressOrder);
+    expect(updateAddressOrder).toBeLessThan(createMovOrder);
 
     // enderecoOrigemId preenchido
     expect(mockMovRepo.create).toHaveBeenCalledWith(
@@ -174,8 +179,8 @@ describe('PickOrderUseCase', () => {
       }),
     );
 
-    // ocupado decrementado de 50 para 30
-    expect(mockAddressRepo.updateOcupacao).toHaveBeenCalledWith(ENDERECO_ID, 30);
+    // ocupado decrementado atomicamente via delta (-20)
+    expect(mockAddressRepo.updateOcupacaoDelta).toHaveBeenCalledWith(ENDERECO_ID, -20);
   });
 
   // =========================================================================
@@ -203,11 +208,12 @@ describe('PickOrderUseCase', () => {
     const useCase = buildUseCase();
     await useCase.execute(99, 99);
 
-    // O código DEVE ordenar os lotes numericamente (200, 500) antes de pedir lock.
-    expect(mockLockForUpdate).toHaveBeenCalledTimes(2);
-    
-    expect(mockLockForUpdate.mock.calls[0]).toEqual(['Lote', 200]);
-    expect(mockLockForUpdate.mock.calls[1]).toEqual(['Lote', 500]);
+    // O código DEVE adquirir lock em PedidoExpedicao e depois ordenar os lotes numericamente (200, 500).
+    expect(mockLockForUpdate).toHaveBeenCalledTimes(3);
+
+    expect(mockLockForUpdate.mock.calls[0]).toEqual(['PedidoExpedicao', 99]);
+    expect(mockLockForUpdate.mock.calls[1]).toEqual(['Lote', 200]);
+    expect(mockLockForUpdate.mock.calls[2]).toEqual(['Lote', 500]);
   });
 
   // =========================================================================
@@ -230,7 +236,7 @@ describe('PickOrderUseCase', () => {
     const result = await useCase.execute(2, 99);
 
     expect(result.totalMovimentacoes).toBe(1);
-    expect(mockAddressRepo.updateOcupacao).not.toHaveBeenCalled();
+    expect(mockAddressRepo.updateOcupacaoDelta).not.toHaveBeenCalled();
     expect(mockMovRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({ enderecoOrigemId: null }),
     );
@@ -278,8 +284,8 @@ describe('PickOrderUseCase', () => {
     // Total das partes = 30
     expect(doEndereco[0].quantidade + crossDock[0].quantidade).toBe(30);
 
-    // Endereço decrementado de 20 para 0
-    expect(mockAddressRepo.updateOcupacao).toHaveBeenCalledWith(ENDERECO_ID, 0);
+    // Endereço decrementado atomicamente via delta (-20)
+    expect(mockAddressRepo.updateOcupacaoDelta).toHaveBeenCalledWith(ENDERECO_ID, -20);
   });
 
   // =========================================================================
@@ -317,8 +323,8 @@ describe('PickOrderUseCase', () => {
     expect(mockMovRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({ enderecoOrigemId: ENDERECO_A, quantidade: 30 }),
     );
-    // Endereço A decrementado de 60 para 30
-    expect(mockAddressRepo.updateOcupacao).toHaveBeenCalledWith(ENDERECO_A, 30);
+    // Endereço A decrementado atomicamente via delta (-30)
+    expect(mockAddressRepo.updateOcupacaoDelta).toHaveBeenCalledWith(ENDERECO_A, -30);
 
     // Agora calcular o pendente manualmente com a fórmula ADR-001:
     // Após o pick: Lote.quantidade = 70 - 30 = 40 (decrementado pelo updateQuantidadeDelta)
@@ -418,9 +424,9 @@ describe('PickOrderUseCase', () => {
     // Soma dos decrementos bate com 50
     expect((movA?.quantidade ?? 0) + (movB?.quantidade ?? 0)).toBe(50);
 
-    // Nenhum endereço com ocupado negativo
-    expect(mockAddressRepo.updateOcupacao).toHaveBeenCalledWith(ENDERECO_A, 0);  // 40 - 40 = 0
-    expect(mockAddressRepo.updateOcupacao).toHaveBeenCalledWith(ENDERECO_B, 20); // 30 - 10 = 20
+    // Nenhum endereço com ocupado negativo (decrementos atômicos via delta)
+    expect(mockAddressRepo.updateOcupacaoDelta).toHaveBeenCalledWith(ENDERECO_A, -40);
+    expect(mockAddressRepo.updateOcupacaoDelta).toHaveBeenCalledWith(ENDERECO_B, -10);
 
     // Pendente final pela fórmula ADR-001:
     // Lote.quantidade após pick = 100 - 50 = 50

@@ -161,76 +161,241 @@ export class PickOrderUseCase {
       });
     }
 
-    // Efetivação atômica: debitar lotes, atualizar ocupados, registrar movimentações
+    // Efetivação atômica: locks determinísticos, revalidações pós-lock, mutações e ChainPointer por último
     await this.unitOfWork.execute(async (ctx) => {
-      // FIX: Prevenção de Deadlock (Lock Ordering)
-      // Como o loop abaixo irá criar Movimentações (que adquirem lock do ChainPointer),
-      // precisamos garantir que todos os locks de Domínio (Lote) sejam adquiridos ANTES,
-      // e sempre na mesma ordem (ordenados pelo ID) para evitar deadlocks entre transações concorrentes.
-      const uniqueLoteIds = [...new Set(pickSources.map((s) => s.loteId))].sort((a, b) => a - b);
+      // 1. Ordem global determinística de locks:
+      //    PedidoExpedicao -> Lote(s) id ASC -> Endereco(s) id ASC -> ChainPointer (movementRepository.create)
+      await ctx.lockForUpdate('PedidoExpedicao', pedidoId);
+
+      const uniqueLoteIds = [...new Set(pickSources.map((s) => s.loteId))].sort(
+        (a, b) => a - b,
+      );
       for (const loteId of uniqueLoteIds) {
         await ctx.lockForUpdate('Lote', loteId);
       }
 
-      // Mapa para agregar decrementos por endereço (evita múltiplos updateOcupacao no mesmo endereço)
+      const uniqueEnderecoIds = [
+        ...new Set(
+          pickSources
+            .map((s) => s.enderecoOrigemId)
+            .filter((id): id is number => id !== null),
+        ),
+      ].sort((a, b) => a - b);
+      for (const enderecoId of uniqueEnderecoIds) {
+        await ctx.lockForUpdate('Endereco', enderecoId);
+      }
+
+      // 2. Releitura e revalidação pós-lock do Pedido (RN-EXP-002)
+      const pedidoAtual = await ctx.orderRepository.findById(pedidoId);
+      if (!pedidoAtual) {
+        throw new NotFoundException(
+          `Pedido com ID ${pedidoId} não encontrado.`,
+        );
+      }
+      if (pedidoAtual.status !== 'PENDENTE') {
+        throw new DomainException(
+          `RN-EXP-002: Pedido ${pedidoId} não está em status PENDENTE (status atual: ${pedidoAtual.status}).`,
+        );
+      }
+
+      // Agregar totais planejados por lote, por (lote, endereço), cross-docking e por endereço
+      const totalPorLote = new Map<number, number>();
+      const porLoteEndereco = new Map<number, Map<number, number>>();
+      const crossDockPorLote = new Map<number, number>();
       const decrementoPorEndereco = new Map<number, number>();
 
       for (const source of pickSources) {
-        // Debitar saldo contábil do lote
-        const loteDb = await ctx.loteRepository.updateQuantidadeDelta(source.loteId, -source.quantidadePegar);
-        
-        // Mitigação Risco 1 (TOCTOU): Validação de negócio DENTRO da seção crítica (lock)
-        if (loteDb.quantidade < 0) {
-          throw new DomainException(`RN-TRV-002: Saldo insuficiente no lote ${source.loteId} (Oversell evitado no commit).`);
+        totalPorLote.set(
+          source.loteId,
+          (totalPorLote.get(source.loteId) ?? 0) + source.quantidadePegar,
+        );
+
+        if (source.enderecoOrigemId !== null) {
+          let mapaEnd = porLoteEndereco.get(source.loteId);
+          if (!mapaEnd) {
+            mapaEnd = new Map<number, number>();
+            porLoteEndereco.set(source.loteId, mapaEnd);
+          }
+          mapaEnd.set(
+            source.enderecoOrigemId,
+            (mapaEnd.get(source.enderecoOrigemId) ?? 0) +
+              source.quantidadePegar,
+          );
+
+          decrementoPorEndereco.set(
+            source.enderecoOrigemId,
+            (decrementoPorEndereco.get(source.enderecoOrigemId) ?? 0) +
+              source.quantidadePegar,
+          );
+        } else {
+          crossDockPorLote.set(
+            source.loteId,
+            (crossDockPorLote.get(source.loteId) ?? 0) + source.quantidadePegar,
+          );
+        }
+      }
+
+      // 3. Releitura e revalidação pós-lock de cada Lote e suas alocações físicas (ADR-001)
+      const agora = new Date();
+      for (const loteId of uniqueLoteIds) {
+        const loteAtual = await ctx.loteRepository.findById(loteId);
+        if (!loteAtual) {
+          throw new NotFoundException(`Lote com ID ${loteId} não encontrado.`);
+        }
+        if (loteAtual.ativo === false) {
+          throw new DomainException(
+            `Lote "${loteAtual.numeroLote}" (ID ${loteAtual.id}) está inativo. Expedição bloqueada.`,
+          );
+        }
+        if (loteAtual.emInventario) {
+          throw new DomainException(
+            `RN-INV-006: Lote "${loteAtual.numeroLote}" (ID ${loteAtual.id}) bloqueado para contagem de inventário.`,
+          );
+        }
+        if (loteAtual.validade && loteAtual.validade < agora) {
+          throw new DomainException(
+            `RN-EXP-007: Lote "${loteAtual.numeroLote}" (ID ${loteAtual.id}) está vencido ` +
+              `(validade: ${loteAtual.validade.toISOString().split('T')[0]}). ` +
+              `Expedição de itens vencidos é proibida.`,
+          );
         }
 
-        if (loteDb.validade && loteDb.validade < new Date()) {
-          throw new DomainException(`RN-EXP-007: Lote "${loteDb.numeroLote}" (ID ${loteDb.id}) venceu durante a operação (TOCTOU interceptado no lock). Expedição bloqueada.`);
+        const totalDoLote = totalPorLote.get(loteId) ?? 0;
+        if (loteAtual.quantidade < totalDoLote) {
+          throw new DomainException(
+            `RN-TRV-002: Saldo insuficiente no lote ${loteId} (Oversell evitado no commit).`,
+          );
         }
 
-        // Registrar movimentação de EXPEDICAO com enderecoOrigemId quando aplicável
+        const alocacoesAtuais =
+          await ctx.movementRepository.findAllocationByLote(loteId);
+        const alocacaoPorEndereco = new Map<number, number>(
+          alocacoesAtuais.map((a) => [a.enderecoId, a.quantidadeAlocada]),
+        );
+
+        const retiradasFisicas = porLoteEndereco.get(loteId);
+        if (retiradasFisicas) {
+          for (const [enderecoId, qtdRetirar] of retiradasFisicas.entries()) {
+            const alocadoAtual = alocacaoPorEndereco.get(enderecoId) ?? 0;
+            if (alocadoAtual < qtdRetirar) {
+              throw new DomainException(
+                `RN-ARM-001: Alocação física insuficiente do lote ${loteId} no endereço ${enderecoId} (disponível: ${alocadoAtual}, solicitado: ${qtdRetirar}).`,
+              );
+            }
+          }
+        }
+
+        const qtdCrossDock = crossDockPorLote.get(loteId) ?? 0;
+        if (qtdCrossDock > 0) {
+          const totalAlocadoAtual = alocacoesAtuais.reduce(
+            (acc, a) => acc + a.quantidadeAlocada,
+            0,
+          );
+          const saldoDocaAtual = loteAtual.quantidade - totalAlocadoAtual;
+          if (saldoDocaAtual < qtdCrossDock) {
+            throw new DomainException(
+              `RN-ARM-001: Saldo em doca insuficiente para cross-docking do lote ${loteId} (disponível em doca: ${saldoDocaAtual}, solicitado: ${qtdCrossDock}).`,
+            );
+          }
+        }
+      }
+
+      // 4. Releitura e revalidação pós-lock de cada Endereço
+      for (const enderecoId of uniqueEnderecoIds) {
+        const enderecoAtual = await ctx.addressRepository.findById(enderecoId);
+        if (!enderecoAtual) {
+          throw new NotFoundException(
+            `Endereço com ID ${enderecoId} não encontrado.`,
+          );
+        }
+        if (enderecoAtual.ativo === false) {
+          throw new DomainException(
+            `Endereço ID ${enderecoId} está inativo. Expedição bloqueada.`,
+          );
+        }
+        if (enderecoAtual.bloqueado) {
+          throw new DomainException(
+            `RN-INV-006: Endereço ID ${enderecoId} bloqueado para contagem de inventário.`,
+          );
+        }
+        const decremento = decrementoPorEndereco.get(enderecoId) ?? 0;
+        if (enderecoAtual.ocupado < decremento) {
+          throw new DomainException(
+            `RN-ARM-001: Ocupação insuficiente no endereço ${enderecoId} (ocupado: ${enderecoAtual.ocupado}, tentativa: -${decremento}).`,
+          );
+        }
+      }
+
+      // 5. Debitar lotes atomicamente (com trava defensiva pós-updateQuantidadeDelta)
+      for (const loteId of uniqueLoteIds) {
+        const totalDoLote = totalPorLote.get(loteId) ?? 0;
+        const loteDb = await ctx.loteRepository.updateQuantidadeDelta(
+          loteId,
+          -totalDoLote,
+        );
+
+        if (loteDb && loteDb.quantidade < 0) {
+          throw new DomainException(
+            `RN-TRV-002: Saldo insuficiente no lote ${loteId} (Oversell evitado no commit).`,
+          );
+        }
+
+        if (loteDb && loteDb.validade && loteDb.validade < new Date()) {
+          throw new DomainException(
+            `RN-EXP-007: Lote "${loteDb.numeroLote}" (ID ${loteDb.id}) venceu durante a operação (TOCTOU interceptado no lock). Expedição bloqueada.`,
+          );
+        }
+      }
+
+      // 6. Decrementar ocupação de cada endereço atomicamente via delta (antes de ChainPointer)
+      for (const enderecoId of uniqueEnderecoIds) {
+        const decremento = decrementoPorEndereco.get(enderecoId) ?? 0;
+        if (decremento > 0) {
+          await ctx.addressRepository.updateOcupacaoDelta(
+            enderecoId,
+            -decremento,
+          );
+        }
+      }
+
+      // 7. Agregar quantidadeSeparada por itemPedidoId (suporta múltiplos lotes por item)
+      const separadoPorItem = new Map<number, number>();
+      for (const itemPicking of pickingList) {
+        for (const sugestao of itemPicking.sugestoes) {
+          separadoPorItem.set(
+            sugestao.itemPedidoId,
+            (separadoPorItem.get(sugestao.itemPedidoId) ?? 0) +
+              sugestao.quantidadeSeparada,
+          );
+        }
+      }
+
+      for (const [itemPedidoId, qtdAdicional] of separadoPorItem.entries()) {
+        const qtdPrevia =
+          pedidoAtual.itens.find((i) => i.id === itemPedidoId)
+            ?.quantidadeSeparada ?? 0;
+        await ctx.orderRepository.updateItemSeparado(
+          itemPedidoId,
+          qtdPrevia + qtdAdicional,
+        );
+      }
+
+      await ctx.orderRepository.updateStatus(pedidoId, 'SEPARACAO');
+
+      // 8. Registrar movimentações de EXPEDICAO por último (adquire lock de ChainPointer)
+      for (const source of pickSources) {
         await ctx.movementRepository.create({
           tipo: 'EXPEDICAO',
           loteId: source.loteId,
           quantidade: source.quantidadePegar,
           motivo: `Picking do Pedido #${pedidoId}`,
-          enderecoOrigemId: source.enderecoOrigemId,  // null para cross-docking
+          enderecoOrigemId: source.enderecoOrigemId, // null para cross-docking
           enderecoDestinoId: null,
           usuarioId: operadorId,
         });
 
-        // Acumular decremento por endereço (pode haver múltiplas retiradas do mesmo endereço)
-        if (source.enderecoOrigemId !== null) {
-          const atual = decrementoPorEndereco.get(source.enderecoOrigemId) ?? 0;
-          decrementoPorEndereco.set(source.enderecoOrigemId, atual + source.quantidadePegar);
-        }
-
         totalMovimentacoes++;
       }
-
-      // Aplicar decrementos de ocupado — um update por endereço, dentro da mesma transação
-      for (const [enderecoId, decremento] of decrementoPorEndereco.entries()) {
-        const endereco = await ctx.addressRepository.findById(enderecoId);
-        if (endereco) {
-          const novaOcupacao = Math.max(0, endereco.ocupado - decremento);
-          await ctx.addressRepository.updateOcupacao(enderecoId, novaOcupacao);
-        }
-      }
-
-      // Atualizar quantidadeSeparada nos ItemPedido
-      for (const itemPicking of pickingList) {
-        for (const sugestao of itemPicking.sugestoes) {
-          const novaQtdSeparada =
-            (pedido.itens.find((i) => i.id === sugestao.itemPedidoId)
-              ?.quantidadeSeparada ?? 0) + sugestao.quantidadeSeparada;
-          await ctx.orderRepository.updateItemSeparado(
-            sugestao.itemPedidoId,
-            novaQtdSeparada,
-          );
-        }
-      }
-
-      await ctx.orderRepository.updateStatus(pedidoId, 'SEPARACAO');
     });
 
     return {
