@@ -19,6 +19,7 @@ export interface IMovementRepository {
   findByLote(loteId: number): Promise<Movimentacao[]>;
   findAllOrdered(): Promise<Movimentacao[]>;
   findPaginatedOrdered(skip: number, take: number): Promise<Movimentacao[]>;
+  findCursorOrdered?(afterId: number, take: number): Promise<Movimentacao[]>;
   countAll(): Promise<number>;
   getMovementQuantitiesByProduct(
     dias: number,

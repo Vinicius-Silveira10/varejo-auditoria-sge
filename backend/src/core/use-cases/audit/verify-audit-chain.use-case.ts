@@ -25,10 +25,53 @@ export interface AuditFailure {
 export interface IPaginatedRepository {
   findPaginatedOrdered(skip: number, take: number): Promise<AuditRecord[]>;
   countAll(): Promise<number>;
+  findCursorOrdered?(afterId: number, take: number): Promise<AuditRecord[]>;
 }
 
 export class VerifyAuditChainUseCase {
   constructor(private readonly hashService: HashService) {}
+
+  private verifyChunk(
+    records: AuditRecord[],
+    lastHash: string | null,
+    falhas: AuditFailure[],
+  ): string | null {
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+
+      const expectedPreviousHash =
+        i === 0 ? lastHash : (records[i - 1].hash ?? null);
+
+      // Extrai os campos de dados (sem id, hash, previousHash, criadoEm, atualizadoEm)
+      const { id, hash, previousHash, criadoEm, atualizadoEm, ...payload } =
+        record;
+      void criadoEm;
+      void atualizadoEm;
+
+      const recalculatedHash = this.hashService.generateHash(
+        payload,
+        expectedPreviousHash,
+      );
+
+      const hashMatch = recalculatedHash === hash;
+      const previousHashMatch =
+        (previousHash ?? null) === expectedPreviousHash;
+
+      if (!hashMatch || !previousHashMatch) {
+        falhas.push({
+          registroId: id ?? -1,
+          hashArmazenado: hash ?? 'AUSENTE',
+          hashRecalculado: recalculatedHash,
+          previousHashArmazenado: previousHash ?? null,
+          previousHashEsperado: expectedPreviousHash,
+        });
+      }
+    }
+
+    return records.length > 0
+      ? (records[records.length - 1].hash ?? null)
+      : lastHash;
+  }
 
   async verify(
     tabela: string,
@@ -36,48 +79,33 @@ export class VerifyAuditChainUseCase {
   ): Promise<AuditVerificationResult> {
     const falhas: AuditFailure[] = [];
     const chunkSize = 1000;
-    const totalRegistros = await repository.countAll();
-
     let lastHash: string | null = null;
+    let totalRegistros = 0;
 
-    for (let skip = 0; skip < totalRegistros; skip += chunkSize) {
-      const records = await repository.findPaginatedOrdered(skip, chunkSize);
+    if (typeof repository.findCursorOrdered === 'function') {
+      let lastId = 0;
+      while (true) {
+        const records = await repository.findCursorOrdered(lastId, chunkSize);
+        if (records.length === 0) break;
 
-      for (let i = 0; i < records.length; i++) {
-        const record = records[i];
+        totalRegistros += records.length;
+        lastHash = this.verifyChunk(records, lastHash, falhas);
 
-        const expectedPreviousHash =
-          i === 0 ? lastHash : (records[i - 1].hash ?? null);
-
-        // Extrai os campos de dados (sem id, hash, previousHash, criadoEm, atualizadoEm)
-        const { id, hash, previousHash, criadoEm, atualizadoEm, ...payload } =
-          record;
-
-        // Recalcula o hash com o payload e o previousHash armazenado
-        const recalculatedHash = this.hashService.generateHash(
-          payload,
-          expectedPreviousHash,
-        );
-
-        const hashMatch = recalculatedHash === hash;
-        const previousHashMatch =
-          (previousHash ?? null) === expectedPreviousHash;
-
-        if (!hashMatch || !previousHashMatch) {
-          falhas.push({
-            registroId: id ?? -1,
-            hashArmazenado: hash ?? 'AUSENTE',
-            hashRecalculado: recalculatedHash,
-            previousHashArmazenado: previousHash ?? null,
-            previousHashEsperado: expectedPreviousHash,
-          });
-        }
-      } // Fim do loop de registros do chunk
-
-      if (records.length > 0) {
-        lastHash = records[records.length - 1].hash ?? null;
+        const nextLastId = records[records.length - 1].id;
+        if (nextLastId === undefined || records.length < chunkSize) break;
+        lastId = nextLastId;
+        await new Promise<void>((resolve) => setImmediate(resolve));
       }
-    } // Fim do loop de paginação
+    } else {
+      totalRegistros = await repository.countAll();
+      for (let skip = 0; skip < totalRegistros; skip += chunkSize) {
+        const records = await repository.findPaginatedOrdered(skip, chunkSize);
+        lastHash = this.verifyChunk(records, lastHash, falhas);
+        if (skip + chunkSize < totalRegistros) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      }
+    }
 
     return {
       tabela,

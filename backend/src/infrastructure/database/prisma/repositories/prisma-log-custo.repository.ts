@@ -72,6 +72,7 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
     const logs = await this.prisma.logCusto.findMany({
       where: { produtoId },
       orderBy: { criadoEm: 'desc' },
+      take: 100,
     });
 
     return logs.map((log) => ({
@@ -83,6 +84,7 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
   async findAllOrdered(): Promise<LogCusto[]> {
     const logs = await this.prisma.logCusto.findMany({
       orderBy: { id: 'asc' },
+      take: 1000,
     });
 
     return logs.map((log) => ({
@@ -94,7 +96,20 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
   async findPaginatedOrdered(skip: number, take: number): Promise<LogCusto[]> {
     const logs = await this.prisma.logCusto.findMany({
       skip,
-      take,
+      take: Math.min(Math.max(1, take), 1000),
+      orderBy: { id: 'asc' },
+    });
+
+    return logs.map((log) => ({
+      ...log,
+      motivo: log.motivo ?? undefined,
+    }));
+  }
+
+  async findCursorOrdered(afterId: number, take: number): Promise<LogCusto[]> {
+    const logs = await this.prisma.logCusto.findMany({
+      where: { id: { gt: afterId } },
+      take: Math.min(Math.max(1, take), 1000),
       orderBy: { id: 'asc' },
     });
 

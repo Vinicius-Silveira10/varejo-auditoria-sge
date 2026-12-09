@@ -18,6 +18,7 @@ export interface ILogCustoRepository {
   findByProdutoId(produtoId: number): Promise<LogCusto[]>;
   findAllOrdered(): Promise<LogCusto[]>;
   findPaginatedOrdered(skip: number, take: number): Promise<LogCusto[]>;
+  findCursorOrdered?(afterId: number, take: number): Promise<LogCusto[]>;
   countAll(): Promise<number>;
   purgeBefore(date: Date): Promise<number>;
 }

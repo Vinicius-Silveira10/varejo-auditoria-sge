@@ -241,6 +241,7 @@ describe('PrismaAdjustmentRepository', () => {
         },
       },
       orderBy: { criadoEm: 'asc' },
+      take: 100,
     });
 
     expect(result).toHaveLength(2);

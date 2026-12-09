@@ -41,6 +41,14 @@ export class PrismaProductRepository implements IProductRepository {
     });
   }
 
+  async updateCurvaAbcBatch(ids: number[], curva: string): Promise<void> {
+    if (ids.length === 0) return;
+    await this.prisma.produto.updateMany({
+      where: { id: { in: ids } },
+      data: { curvaAbc: curva },
+    });
+  }
+
   async disable(id: number): Promise<Produto> {
     return this.prisma.produto.update({
       where: { id },
@@ -60,27 +68,31 @@ export class PrismaProductRepository implements IProductRepository {
     rupturasCurvaA: number;
     porcentagem: number;
   }> {
-    const productsA = await this.prisma.produto.findMany({
-      where: {
-        curvaAbc: 'A',
-        ativo: true,
-      },
-      include: {
-        lotes: {
-          where: {
-            ativo: true,
-            quantidade: { gt: 0 },
-          },
-        },
-      },
-    });
+    const rows = await this.prisma.$queryRaw<
+      Array<{ totalCurvaA: bigint; rupturasCurvaA: bigint }>
+    >`
+      SELECT
+        COUNT(*)::bigint AS "totalCurvaA",
+        COUNT(*) FILTER (
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM "Lote" l
+            WHERE l."produtoId" = p.id
+              AND l.ativo = true
+              AND l.quantidade > 0
+          )
+        )::bigint AS "rupturasCurvaA"
+      FROM "Produto" p
+      WHERE p."curvaAbc" = 'A'
+        AND p.ativo = true
+    `;
 
-    const totalCurvaA = productsA.length;
+    const totalCurvaA = Number(rows[0]?.totalCurvaA ?? 0);
     if (totalCurvaA === 0) {
       return { totalCurvaA: 0, rupturasCurvaA: 0, porcentagem: 0 };
     }
 
-    const rupturasCurvaA = productsA.filter((p) => p.lotes.length === 0).length;
+    const rupturasCurvaA = Number(rows[0]?.rupturasCurvaA ?? 0);
     const porcentagem = Math.round((rupturasCurvaA / totalCurvaA) * 100);
 
     return {

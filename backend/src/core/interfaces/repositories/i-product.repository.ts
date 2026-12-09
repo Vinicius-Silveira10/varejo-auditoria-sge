@@ -8,6 +8,7 @@ export interface IProductRepository {
   findBySku(sku: string): Promise<Produto | null>;
   updateCustoMedio(id: number, novoCusto: number): Promise<Produto>;
   updateCurvaAbc(id: number, curva: string): Promise<Produto>;
+  updateCurvaAbcBatch?(ids: number[], curva: string): Promise<void>;
   disable(id: number): Promise<Produto>;
   findAll(): Promise<Produto[]>;
   getRupturesKpi(): Promise<{

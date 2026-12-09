@@ -74,6 +74,8 @@ export class PrismaInventoryCountRepository implements IInventoryCountRepository
           },
         },
       },
+      orderBy: { criadoEm: 'desc' },
+      take: 100,
     });
 
     return contagens.map((c) => this.mapToDomain(c));

@@ -16,4 +16,5 @@ export interface IBatchRepository {
   }>;
   findActiveWithBalance(): Promise<Lote[]>;
   findByNumeroLote(numeroLote: string): Promise<Lote | null>;
+  sumAvailableQuantitiesByProduct?(): Promise<Map<number, number>>;
 }

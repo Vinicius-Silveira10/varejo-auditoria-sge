@@ -80,6 +80,7 @@ export class PrismaAdjustmentRepository implements IAdjustmentRepository {
         },
       },
       orderBy: { criadoEm: 'asc' },
+      take: 100,
     });
 
     return ajustes.map((ajuste) => {

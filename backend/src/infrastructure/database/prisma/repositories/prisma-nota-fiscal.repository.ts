@@ -66,6 +66,7 @@ export class PrismaNotaFiscalRepository implements INotaFiscalRepository {
     return this.prisma.notaFiscal.findMany({
       where: { status: 'DIVERGENTE' },
       orderBy: { dataEmissao: 'desc' },
+      take: 100,
     });
   }
 }

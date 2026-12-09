@@ -48,18 +48,29 @@ export class ClassifyAbcUseCase {
     );
 
     const updatedProducts: Produto[] = [];
+    const useBatchUpdate =
+      typeof this.productRepository.updateCurvaAbcBatch === 'function';
 
     if (totalAll === 0) {
       // Se não houver movimentação de saída com valor, classifica todos como "C"
-      for (const item of productValues) {
-        const updated = await this.productRepository.updateCurvaAbc(
-          item.product.id,
-          'C',
-        );
-        updatedProducts.push(updated);
+      if (useBatchUpdate) {
+        const ids = productValues.map((item) => item.product.id);
+        await this.productRepository.updateCurvaAbcBatch!(ids, 'C');
+        for (const item of productValues) {
+          updatedProducts.push({ ...item.product, curvaAbc: 'C' });
+        }
+      } else {
+        for (const item of productValues) {
+          const updated = await this.productRepository.updateCurvaAbc(
+            item.product.id,
+            'C',
+          );
+          updatedProducts.push(updated);
+        }
       }
     } else {
       let cumulativeValue = 0;
+      const assignments: Array<{ product: Produto; curva: string }> = [];
 
       for (const item of productValues) {
         const prevPercent = (cumulativeValue / totalAll) * 100;
@@ -72,11 +83,29 @@ export class ClassifyAbcUseCase {
           curva = 'B';
         }
 
-        const updated = await this.productRepository.updateCurvaAbc(
-          item.product.id,
-          curva,
-        );
-        updatedProducts.push(updated);
+        assignments.push({ product: item.product, curva });
+      }
+
+      if (useBatchUpdate) {
+        for (const curva of ['A', 'B', 'C']) {
+          const ids = assignments
+            .filter((a) => a.curva === curva)
+            .map((a) => a.product.id);
+          if (ids.length > 0) {
+            await this.productRepository.updateCurvaAbcBatch!(ids, curva);
+          }
+        }
+        for (const a of assignments) {
+          updatedProducts.push({ ...a.product, curvaAbc: a.curva });
+        }
+      } else {
+        for (const a of assignments) {
+          const updated = await this.productRepository.updateCurvaAbc(
+            a.product.id,
+            a.curva,
+          );
+          updatedProducts.push(updated);
+        }
       }
     }
 

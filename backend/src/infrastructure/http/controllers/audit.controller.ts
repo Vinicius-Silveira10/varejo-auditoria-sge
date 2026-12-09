@@ -15,7 +15,9 @@ import {
   ApiBearerAuth,
   ApiQuery,
 } from '@nestjs/swagger';
-import { Response } from 'express';
+import type { Response } from 'express';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { JwtAuthGuard } from '../../security/jwt-auth.guard';
 import { Roles, Role } from '../../security/roles.decorator';
 import { VerifyAuditChainUseCase } from '../../../core/use-cases/audit/verify-audit-chain.use-case';
@@ -131,10 +133,18 @@ export class AuditController {
     status: 403,
     description: 'Apenas ADMIN pode exportar logs de auditoria.',
   })
-  async exportCsv(@Res() res: any) {
-    const csvContent = await this.exportAuditCsvUseCase.execute();
+  async exportCsv(@Res() res: Response) {
     res.setHeader('Content-Type', 'text/csv');
     res.setHeader('Content-Disposition', 'attachment; filename=audit-log.csv');
-    return res.status(200).send(csvContent);
+    res.status(200);
+    if (typeof this.exportAuditCsvUseCase.generateCsvChunks === 'function') {
+      await pipeline(
+        Readable.from(this.exportAuditCsvUseCase.generateCsvChunks()),
+        res,
+      );
+      return;
+    }
+    const csvContent = await this.exportAuditCsvUseCase.execute();
+    return res.send(csvContent);
   }
 }

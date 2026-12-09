@@ -71,6 +71,7 @@ export class PrismaMovementRepository implements IMovementRepository {
   async findAllOrdered(): Promise<Movimentacao[]> {
     return this.prisma.movimentacao.findMany({
       orderBy: { id: 'asc' },
+      take: 1000,
     });
   }
 
@@ -80,7 +81,18 @@ export class PrismaMovementRepository implements IMovementRepository {
   ): Promise<Movimentacao[]> {
     return this.prisma.movimentacao.findMany({
       skip,
-      take,
+      take: Math.min(Math.max(1, take), 1000),
+      orderBy: { id: 'asc' },
+    });
+  }
+
+  async findCursorOrdered(
+    afterId: number,
+    take: number,
+  ): Promise<Movimentacao[]> {
+    return this.prisma.movimentacao.findMany({
+      where: { id: { gt: afterId } },
+      take: Math.min(Math.max(1, take), 1000),
       orderBy: { id: 'asc' },
     });
   }

@@ -89,6 +89,7 @@ export class PrismaBatchRepository implements IBatchRepository {
         },
       },
       orderBy: { validade: 'asc' },
+      take: 100,
       include: {
         produto: true,
       } as any,
@@ -103,30 +104,30 @@ export class PrismaBatchRepository implements IBatchRepository {
     const cutOffDate = new Date();
     cutOffDate.setDate(cutOffDate.getDate() - 90);
 
-    const lotes = await this.prisma.lote.findMany({
-      where: {
-        ativo: true,
-        quantidade: { gt: 0 },
-      },
-      include: {
-        movimentacoes: {
-          where: {
-            criadoEm: { gte: cutOffDate },
-          },
-        },
-      },
-    });
+    const rows = await this.prisma.$queryRaw<
+      Array<{ totalAtivos: bigint; parados90Dias: bigint }>
+    >`
+      SELECT
+        COUNT(*)::bigint AS "totalAtivos",
+        COUNT(*) FILTER (
+          WHERE NOT EXISTS (
+            SELECT 1
+            FROM "Movimentacao" m
+            WHERE m."loteId" = l.id
+              AND m."criadoEm" >= ${cutOffDate}
+          )
+        )::bigint AS "parados90Dias"
+      FROM "Lote" l
+      WHERE l.ativo = true
+        AND l.quantidade > 0
+    `;
 
-    const totalAtivos = lotes.length;
+    const totalAtivos = Number(rows[0]?.totalAtivos ?? 0);
     if (totalAtivos === 0) {
       return { totalAtivos: 0, parados90Dias: 0, porcentagem: 0 };
     }
 
-    const parados90Dias = lotes.filter((l) => {
-      const semMovimentacaoRecente = l.movimentacoes.length === 0;
-      return semMovimentacaoRecente;
-    }).length;
-
+    const parados90Dias = Number(rows[0]?.parados90Dias ?? 0);
     const porcentagem = Math.round((parados90Dias / totalAtivos) * 100);
 
     return {
@@ -136,12 +137,34 @@ export class PrismaBatchRepository implements IBatchRepository {
     };
   }
 
+  async sumAvailableQuantitiesByProduct(): Promise<Map<number, number>> {
+    const grouped = await this.prisma.lote.groupBy({
+      by: ['produtoId'],
+      where: {
+        quantidade: { gt: 0 },
+        ativo: true,
+        emInventario: false,
+        OR: [{ validade: null }, { validade: { gte: new Date() } }],
+      },
+      _sum: {
+        quantidade: true,
+      },
+    });
+
+    const result = new Map<number, number>();
+    for (const row of grouped) {
+      result.set(row.produtoId, row._sum.quantidade ?? 0);
+    }
+    return result;
+  }
+
   async findActiveWithBalance(): Promise<Lote[]> {
     return this.prisma.lote.findMany({
       where: {
         ativo: true,
         quantidade: { gt: 0 },
       },
+      take: 500,
       include: {
         produto: true,
         // ADR-001: inclui apenas ARMAZENAGEM e EXPEDICAO com origemId preenchido

@@ -26,14 +26,24 @@ export class GetInventoryValueReportUseCase {
     const reportItems: InventoryValueItem[] = [];
     let valorTotalGeral = 0;
 
+    const useBatchSum =
+      typeof this.batchRepository.sumAvailableQuantitiesByProduct ===
+      'function';
+    const quantitiesByProduct = useBatchSum
+      ? await this.batchRepository.sumAvailableQuantitiesByProduct!()
+      : null;
+
     for (const produto of produtos) {
-      const lotes = await this.batchRepository.findAvailableByProduct(
-        produto.id,
-      );
-      const quantidadeTotal = lotes.reduce(
-        (acc, lote) => acc + lote.quantidade,
-        0,
-      );
+      let quantidadeTotal = 0;
+      if (quantitiesByProduct) {
+        quantidadeTotal = quantitiesByProduct.get(produto.id) ?? 0;
+      } else {
+        const lotes = await this.batchRepository.findAvailableByProduct(
+          produto.id,
+        );
+        quantidadeTotal = lotes.reduce((acc, lote) => acc + lote.quantidade, 0);
+      }
+
       const valorTotal = Number(
         (quantidadeTotal * produto.custoMedio).toFixed(2),
       );
