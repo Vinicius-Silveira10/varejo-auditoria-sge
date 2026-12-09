@@ -1,0 +1,136 @@
+import React from 'react';
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  act,
+} from '@testing-library/react';
+import LoginPage from '../page';
+import { apiFetch, setUser } from '@/lib/api';
+
+const mockPush = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: mockPush,
+  }),
+}));
+
+jest.mock('@/lib/api', () => ({
+  apiFetch: jest.fn(),
+  setUser: jest.fn(),
+}));
+
+describe('LoginPage (T-014)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    window.localStorage.clear();
+  });
+
+  it('deve realizar submit valido chamando apiFetch, setUser e redirecionando para / sem salvar JWT no localStorage', async () => {
+    const mockUser = {
+      id: 1,
+      nome: 'Admin Fortal',
+      email: 'admin@fortal.com.br',
+      perfil: 'ADMIN',
+    };
+    (apiFetch as jest.Mock).mockResolvedValueOnce({ user: mockUser });
+    const toastSpy = jest.fn();
+    window.addEventListener('custom-toast', toastSpy);
+
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText('E-mail'), {
+      target: { value: 'admin@fortal.com.br' },
+    });
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: 'SenhaSegura123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledWith('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: 'admin@fortal.com.br',
+          senhaBruta: 'SenhaSegura123!',
+        }),
+      });
+      expect(setUser).toHaveBeenCalledWith(mockUser);
+      expect(mockPush).toHaveBeenCalledWith('/');
+    });
+
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem('token')).toBeNull();
+    expect(window.localStorage.getItem('accessToken')).toBeNull();
+    window.removeEventListener('custom-toast', toastSpy);
+  });
+
+  it('deve alternar visibilidade da senha ao clicar no botao de toggle', () => {
+    render(<LoginPage />);
+
+    const passwordInput = screen.getByLabelText('Senha');
+    expect(passwordInput).toHaveAttribute('type', 'password');
+
+    const showBtn = screen.getByRole('button', { name: 'Mostrar senha' });
+    fireEvent.click(showBtn);
+    expect(passwordInput).toHaveAttribute('type', 'text');
+
+    const hideBtn = screen.getByRole('button', { name: 'Ocultar senha' });
+    fireEvent.click(hideBtn);
+    expect(passwordInput).toHaveAttribute('type', 'password');
+  });
+
+  it('deve exibir erro inline de credenciais sem chamar setUser ou redirecionar', async () => {
+    (apiFetch as jest.Mock).mockRejectedValueOnce(
+      new Error('RN-USR-002: Credenciais inválidas'),
+    );
+
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText('E-mail'), {
+      target: { value: 'errado@fortal.com.br' },
+    });
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: 'senha-errada' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('RN-USR-002: Credenciais inválidas');
+    expect(setUser).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('deve exibir estado loading durante o envio e restaurar o botao ao concluir', async () => {
+    let resolveLogin!: (value: { user: { id: number } }) => void;
+    const pendingPromise = new Promise<{ user: { id: number } }>((resolve) => {
+      resolveLogin = resolve;
+    });
+    (apiFetch as jest.Mock).mockReturnValueOnce(pendingPromise);
+
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText('E-mail'), {
+      target: { value: 'admin@fortal.com.br' },
+    });
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: 'SenhaSegura123!' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    const loadingBtn = screen.getByRole('button', { name: 'Entrando...' });
+    expect(loadingBtn).toBeDisabled();
+    expect(loadingBtn).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      resolveLogin({ user: { id: 1 } });
+      await pendingPromise;
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Entrar' })).not.toBeDisabled();
+    });
+  });
+});
