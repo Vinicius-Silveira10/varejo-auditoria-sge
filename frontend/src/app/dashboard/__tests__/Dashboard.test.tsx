@@ -1,7 +1,15 @@
 import React from 'react';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import {
+  render,
+  screen,
+  waitFor,
+  act,
+  fireEvent,
+} from '@testing-library/react';
+import { io } from 'socket.io-client';
 import DashboardPage from '../page';
 import * as api from '@/lib/api';
+import { hasRole } from '@/lib/auth';
 
 jest.mock('@/lib/api', () => ({
   apiFetch: jest.fn(),
@@ -104,8 +112,7 @@ function defaultApiFetchMock(url: string) {
 describe('DashboardPage Component', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    const { hasRole } = require('@/lib/auth');
-    hasRole.mockReturnValue(true);
+    (hasRole as jest.Mock).mockReturnValue(true);
   });
 
   it('renders loading state initially', async () => {
@@ -169,8 +176,7 @@ describe('DashboardPage Component', () => {
   });
 
   it('redirects with toast if user lacks GESTOR or ADMIN role', async () => {
-    const { hasRole } = require('@/lib/auth');
-    hasRole.mockReturnValue(false);
+    (hasRole as jest.Mock).mockReturnValue(false);
 
     const dispatchEventSpy = jest.spyOn(window, 'dispatchEvent');
 
@@ -197,8 +203,7 @@ describe('DashboardPage Component', () => {
     });
 
     it('polls the API every 30 seconds', async () => {
-      const { hasRole } = require('@/lib/auth');
-      hasRole.mockReturnValue(true);
+      (hasRole as jest.Mock).mockReturnValue(true);
 
       (api.apiFetch as jest.Mock).mockImplementation(() => Promise.resolve({}));
 
@@ -227,8 +232,7 @@ describe('DashboardPage Component', () => {
     });
 
     it('clears interval on unmount to prevent memory leaks', async () => {
-      const { hasRole } = require('@/lib/auth');
-      hasRole.mockReturnValue(true);
+      (hasRole as jest.Mock).mockReturnValue(true);
       (api.apiFetch as jest.Mock).mockImplementation(() => Promise.resolve({}));
 
       let unmount: () => void;
@@ -249,6 +253,127 @@ describe('DashboardPage Component', () => {
       });
 
       expect(api.apiFetch).not.toHaveBeenCalled();
+    });
+  });
+
+  it('deve renderizar os 2 graficos quando houver pendencias e exibir fallback positivo quando zerados', async () => {
+    (api.apiFetch as jest.Mock).mockImplementation(defaultApiFetchMock);
+
+    const { unmount } = render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.queryByText('Carregando KPIs...')).not.toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByLabelText('Gráfico de barras de indicadores percentuais'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(
+        'Gráfico de barras de saúde do estoque e pendências',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByTestId('recharts-bar-chart')).toHaveLength(2);
+    unmount();
+
+    (api.apiFetch as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/dashboards/kpis')
+        return Promise.resolve({ totalRecontagens: 0 });
+      if (url === '/dashboards/realtime')
+        return Promise.resolve({ pickingPendente: 0 });
+      if (url === '/dashboards/accuracy')
+        return Promise.resolve({ acuraciaPercentual: 100 });
+      if (url === '/dashboards/otif')
+        return Promise.resolve({ onTimePercentual: 100 });
+      if (url === '/dashboards/occupation')
+        return Promise.resolve({ totalGlobal: { percentual: 50 } });
+      if (url === '/dashboards/kpi/ruptures')
+        return Promise.resolve({ rupturasCurvaA: 0 });
+      if (url === '/dashboards/kpi/dead-stock')
+        return Promise.resolve({ parados90Dias: 0 });
+      if (url === '/dashboards/kpi/shrinkage')
+        return Promise.resolve({ perdasAjustes: 0 });
+      return Promise.resolve({});
+    });
+
+    render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Operação sem pendências críticas'),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByTestId('recharts-bar-chart')).toHaveLength(1);
+  });
+
+  it('deve exibir erro parcial com botao Tentar novamente e permitir atualizacao manual via botao Atualizar', async () => {
+    let shouldFailOtif = true;
+    (api.apiFetch as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/dashboards/otif' && shouldFailOtif) {
+        return Promise.reject(new Error('Falha OTIF'));
+      }
+      return defaultApiFetchMock(url);
+    });
+
+    render(<DashboardPage />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('1 endpoint(s) indisponível(is)');
+    expect(screen.getByText('—')).toBeInTheDocument();
+
+    shouldFailOtif = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getAllByText('95%').length).toBeGreaterThanOrEqual(1);
+    });
+
+    (api.apiFetch as jest.Mock).mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'Atualizar' }));
+
+    await waitFor(() => {
+      expect(api.apiFetch).toHaveBeenCalledTimes(8);
+    });
+  });
+
+  it('deve atualizar status para Ao vivo no connect e resincronizar KPIs no evento WebSocket dashboard:update', async () => {
+    const handlers: Record<string, () => void> = {};
+    (io as jest.Mock).mockReturnValueOnce({
+      on: jest.fn((event: string, cb: () => void) => {
+        handlers[event] = cb;
+      }),
+      off: jest.fn(),
+      disconnect: jest.fn(),
+      connected: false,
+    });
+
+    let currentPendentes = 3;
+    (api.apiFetch as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/dashboards/realtime') {
+        return Promise.resolve({ pickingPendente: currentPendentes });
+      }
+      return defaultApiFetchMock(url);
+    });
+
+    render(<DashboardPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Polling 30s')).toBeInTheDocument();
+    });
+
+    await act(async () => {
+      handlers.connect?.();
+    });
+    expect(screen.getByText('Ao vivo')).toBeInTheDocument();
+
+    currentPendentes = 9;
+    await act(async () => {
+      handlers['dashboard:update']?.();
+    });
+
+    await waitFor(() => {
+      expect(screen.getAllByText('9').length).toBeGreaterThanOrEqual(1);
     });
   });
 });
