@@ -2,7 +2,12 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ShieldCheck } from 'lucide-react';
 import { apiFetch, setUser } from '@/lib/api';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Input } from '@/components/ui/Input';
+import { StateMessage } from '@/components/ui/StateMessage';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -24,16 +29,19 @@ export default function LoginPage() {
       if (result.user) {
         setUser(result.user);
       }
-      
-      // Dispatch sucesso para o Toast
-      window.dispatchEvent(new CustomEvent('custom-toast', {
-        detail: { type: 'success', message: 'Login realizado com sucesso!' }
-      }));
-      
+
+      window.dispatchEvent(
+        new CustomEvent('custom-toast', {
+          detail: { type: 'success', message: 'Login realizado com sucesso!' },
+        }),
+      );
+
       router.push('/');
-    } catch (err: any) {
-      if (err.message !== 'Rate limit atingido') {
-        setErrorMsg(err.message || 'Erro ao realizar login.');
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Erro ao realizar login.';
+      if (message !== 'Rate limit atingido') {
+        setErrorMsg(message || 'Erro ao realizar login.');
       }
     } finally {
       setLoading(false);
@@ -41,53 +49,63 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50">
-      <div className="max-w-md w-full p-8 bg-white rounded-lg shadow-md">
-        <div className="text-center mb-8">
-          <h1 className="text-2xl font-bold text-gray-900">SGE Fortal</h1>
-          <p className="text-sm text-gray-600 mt-2">Acesso ao Sistema</p>
-        </div>
+    <div className="min-h-screen flex flex-col bg-page">
+      <div aria-hidden="true" className="h-1.5 w-full bg-brand" />
 
-        {errorMsg && (
-          <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-md text-sm">
-            {errorMsg}
+      <main className="flex flex-1 items-center justify-center px-4 py-8">
+        <Card className="w-full max-w-sm p-6 sm:p-8">
+          <div className="mb-6 flex flex-col items-center text-center">
+            <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-soft text-brand">
+              <ShieldCheck className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <h1 className="text-2xl font-semibold text-ink">SGE Fortal</h1>
+            <p className="mt-1 text-sm text-ink-muted">
+              Acesso ao sistema de gestão e auditoria
+            </p>
           </div>
-        )}
 
-        <form onSubmit={handleLogin} className="space-y-6">
-          <div>
-            <label className="block text-sm font-medium text-gray-700">E-mail</label>
-            <input
+          {errorMsg && (
+            <StateMessage
+              variant="error"
+              message={errorMsg}
+              className="mb-5"
+            />
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <Input
+              label="E-mail"
               type="email"
+              name="email"
+              autoComplete="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
               placeholder="admin@fortal.com.br"
             />
-          </div>
 
-          <div>
-            <label className="block text-sm font-medium text-gray-700">Senha</label>
-            <input
+            <Input
+              label="Senha"
               type="password"
+              name="senhaBruta"
+              autoComplete="current-password"
               required
               value={senhaBruta}
               onChange={(e) => setSenhaBruta(e.target.value)}
-              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-blue-500 focus:border-blue-500"
               placeholder="••••••••"
             />
-          </div>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-400"
-          >
-            {loading ? 'Entrando...' : 'Entrar'}
-          </button>
-        </form>
-      </div>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={loading}
+              className="w-full"
+            >
+              {loading ? 'Entrando...' : 'Entrar'}
+            </Button>
+          </form>
+        </Card>
+      </main>
     </div>
   );
 }
