@@ -1,17 +1,45 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f8fafc; /* slate-50 */
-  --foreground: #0f172a; /* slate-900 */
+  --bg-page: #ffffff;
+  --bg-subtle: #f8fafc;
+  --border-default: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #475569;
+  --brand: #1d4ed8;
+  --brand-hover: #1e40af;
+  --brand-soft: #eff6ff;
+  --sidebar-bg: #1e3a8a;
+  --sidebar-active: #1d4ed8;
+  --sidebar-text: #ffffff;
+  --sidebar-muted: #dbeafe;
+  --sem-info: #2563eb;
+  --sem-success: #16a34a;
+  --sem-warning: #d97706;
+  --sem-danger: #dc2626;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-page: var(--bg-page);
+  --color-subtle: var(--bg-subtle);
+  --color-border: var(--border-default);
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-muted);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-sidebar: var(--sidebar-bg);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-ink: var(--sidebar-text);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-sem-info: var(--sem-info);
+  --color-sem-success: var(--sem-success);
+  --color-sem-warning: var(--sem-warning);
+  --color-sem-danger: var(--sem-danger);
   --font-sans: var(--font-sans, "Inter", sans-serif);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--bg-page);
+  color: var(--text-primary);
 }
