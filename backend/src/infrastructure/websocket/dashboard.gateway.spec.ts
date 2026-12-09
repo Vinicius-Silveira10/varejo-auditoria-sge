@@ -284,4 +284,83 @@ describe('DashboardGateway — Autenticação WebSocket', () => {
       });
     });
   });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // GRUPO 5 — Hardening T-013: token revogado, usuario inativo e JWT_SECRET ausente
+  // ──────────────────────────────────────────────────────────────────────────
+
+  describe('Hardening T-013: tokenVersion, ativo e JWT_SECRET', () => {
+    const runMiddleware = (client: unknown): Promise<Error | undefined> =>
+      new Promise((resolve) => {
+        void middleware(client, (err?: Error) => resolve(err));
+      });
+
+    it('deve rejeitar token revogado (tokenVersion divergente do banco)', async () => {
+      mockPrismaService.usuario.findUnique.mockResolvedValueOnce({
+        ativo: true,
+        tokenVersion: 2,
+        perfil: 'ADMIN',
+        email: 'revoked@sge.com',
+      });
+      const token = makeValidToken(jwtService, {
+        sub: 1,
+        email: 'revoked@sge.com',
+        perfil: 'ADMIN',
+        tokenVersion: 0,
+      });
+      const client = makeSocket({ authToken: token }) as {
+        data: { user?: unknown };
+      };
+
+      const err = await runMiddleware(client);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(client.data.user).toBeUndefined();
+    });
+
+    it('deve rejeitar usuario inativo (ativo: false)', async () => {
+      mockPrismaService.usuario.findUnique.mockResolvedValueOnce({
+        ativo: false,
+        tokenVersion: 0,
+        perfil: 'ADMIN',
+        email: 'inactive@sge.com',
+      });
+      const token = makeValidToken(jwtService);
+      const client = makeSocket({ authToken: token }) as {
+        data: { user?: unknown };
+      };
+
+      const err = await runMiddleware(client);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(client.data.user).toBeUndefined();
+    });
+
+    it('deve rejeitar quando usuario nao existe no banco', async () => {
+      mockPrismaService.usuario.findUnique.mockResolvedValueOnce(null);
+      const token = makeValidToken(jwtService);
+      const client = makeSocket({ authToken: token }) as {
+        data: { user?: unknown };
+      };
+
+      const err = await runMiddleware(client);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(client.data.user).toBeUndefined();
+    });
+
+    it('deve rejeitar fail-closed quando JWT_SECRET estiver ausente sem consultar banco', async () => {
+      const token = makeValidToken(jwtService);
+      delete process.env.JWT_SECRET;
+      const client = makeSocket({ authToken: token }) as {
+        data: { user?: unknown };
+      };
+
+      const err = await runMiddleware(client);
+
+      expect(err).toBeInstanceOf(Error);
+      expect(mockPrismaService.usuario.findUnique).not.toHaveBeenCalled();
+      expect(client.data.user).toBeUndefined();
+    });
+  });
 });

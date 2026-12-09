@@ -117,4 +117,45 @@ describe('AuthenticateUserUseCase', () => {
       'RN-USR-003: Usuário inativo ou bloqueado',
     );
   });
+
+  it('deve usar bcrypt.hash assincrono em cache compartilhado (sem hashSync) quando AUTH_DUMMY_HASH estiver ausente', async () => {
+    const prevDummyHash = process.env.AUTH_DUMMY_HASH;
+    delete process.env.AUTH_DUMMY_HASH;
+    (
+      AuthenticateUserUseCase as unknown as {
+        cachedDummyHashPromise: Promise<string> | null;
+      }
+    ).cachedDummyHashPromise = null;
+
+    const hashMock = bcrypt.hash as jest.Mock;
+    const hashSyncMock = bcrypt.hashSync as jest.Mock;
+    const compareMock = bcrypt.compare as jest.Mock;
+    hashMock.mockResolvedValue('$2b$10$asyncCachedDummyHash');
+    compareMock.mockResolvedValue(false);
+    mockRepository.findByEmail.mockResolvedValue(null);
+
+    try {
+      const [r1, r2] = await Promise.allSettled([
+        useCase.execute({ email: 'missing1@test.com', senhaBruta: '123' }),
+        useCase.execute({ email: 'missing2@test.com', senhaBruta: '456' }),
+      ]);
+
+      expect(r1.status).toBe('rejected');
+      expect(r2.status).toBe('rejected');
+      expect(hashSyncMock).not.toHaveBeenCalled();
+      expect(hashMock).toHaveBeenCalledTimes(1);
+      expect(compareMock).toHaveBeenCalledWith(
+        '123',
+        '$2b$10$asyncCachedDummyHash',
+      );
+      expect(compareMock).toHaveBeenCalledWith(
+        '456',
+        '$2b$10$asyncCachedDummyHash',
+      );
+    } finally {
+      if (prevDummyHash !== undefined) {
+        process.env.AUTH_DUMMY_HASH = prevDummyHash;
+      }
+    }
+  });
 });
