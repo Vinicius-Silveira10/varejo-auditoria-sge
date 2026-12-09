@@ -58,6 +58,8 @@ model NotaFiscal {
 
   itensNfe ItemNfe[]
   lotes    Lote[]
+
+  @@index([status, dataEmissao])
 }
 
 model ItemNfe {
@@ -70,6 +72,8 @@ model ItemNfe {
   valorTotal     Float
 
   notaFiscal NotaFiscal @relation(fields: [notaFiscalId], references: [id])
+
+  @@index([notaFiscalId])
 }
 
 model Lote {
@@ -88,6 +92,11 @@ model Lote {
   movimentacoes Movimentacao[]
   ajustes       AjusteEstoque[]
   contagens     ContagemInventario[]
+
+  @@index([produtoId, ativo, emInventario, validade])
+  @@index([notaFiscalId])
+  @@index([ativo, validade])
+  @@index([numeroLote])
 }
 
 model Endereco {
@@ -102,6 +111,8 @@ model Endereco {
 
   movimentacoesOrigem  Movimentacao[] @relation("EnderecoOrigem")
   movimentacoesDestino Movimentacao[] @relation("EnderecoDestino")
+
+  @@index([tipoZona, ativo, bloqueado, ocupado])
 }
 
 model Movimentacao {
@@ -121,6 +132,14 @@ model Movimentacao {
   enderecoOrigem  Endereco? @relation("EnderecoOrigem", fields: [enderecoOrigemId], references: [id])
   enderecoDestino Endereco? @relation("EnderecoDestino", fields: [enderecoDestinoId], references: [id])
   usuario         Usuario   @relation(fields: [usuarioId], references: [id])
+
+  @@index([loteId, tipo])
+  @@index([loteId, criadoEm])
+  @@index([tipo, criadoEm])
+  @@index([criadoEm])
+  @@index([enderecoOrigemId])
+  @@index([enderecoDestinoId])
+  @@index([usuarioId])
 }
 
 model AjusteEstoque {
@@ -139,6 +158,11 @@ model AjusteEstoque {
   lote        Lote     @relation(fields: [loteId], references: [id])
   solicitante Usuario  @relation("AjusteSolicitante", fields: [solicitanteId], references: [id])
   aprovador   Usuario? @relation("AjusteAprovador", fields: [aprovadorId], references: [id])
+
+  @@index([statusAprovacao, criadoEm])
+  @@index([loteId])
+  @@index([solicitanteId])
+  @@index([aprovadorId])
 }
 
 model LogCusto {
@@ -154,6 +178,9 @@ model LogCusto {
   previousHash       String?
 
   produto Produto @relation(fields: [produtoId], references: [id])
+
+  @@index([produtoId, criadoEm])
+  @@index([criadoEm])
 }
 
 model ContagemInventario {
@@ -168,6 +195,10 @@ model ContagemInventario {
 
   lote    Lote    @relation(fields: [loteId], references: [id])
   usuario Usuario @relation(fields: [usuarioId], references: [id])
+
+  @@index([loteId, status, criadoEm])
+  @@index([status, criadoEm])
+  @@index([usuarioId])
 }
 
 model PedidoExpedicao {
@@ -183,6 +214,10 @@ model PedidoExpedicao {
   itens       ItemPedido[]
   conferente1 Usuario?     @relation("ConferenteUm", fields: [conferente1Id], references: [id])
   conferente2 Usuario?     @relation("ConferenteDois", fields: [conferente2Id], references: [id])
+
+  @@index([status, criadoEm])
+  @@index([conferente1Id])
+  @@index([conferente2Id])
 }
 
 model ItemPedido {
@@ -194,6 +229,9 @@ model ItemPedido {
 
   pedido  PedidoExpedicao @relation(fields: [pedidoId], references: [id])
   produto Produto         @relation(fields: [produtoId], references: [id])
+
+  @@index([pedidoId])
+  @@index([produtoId])
 }
 
 // BUG-007 FIX: Tabela para gerenciar o hash da ponta da cadeia de auditoria de forma atômica.
