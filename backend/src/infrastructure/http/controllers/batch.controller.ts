@@ -26,6 +26,7 @@ import { DashboardGateway } from '../../websocket/dashboard.gateway';
 import { ReceiveBatchDto } from '../dtos/receive-batch.dto';
 import { GetPendingPutawayBatchesUseCase } from '../../../core/use-cases/batch/get-pending-putaway.use-case';
 import { GetBatchByNumberUseCase } from '../../../core/use-cases/batch/get-batch-by-number.use-case';
+import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('Lotes')
 @ApiBearerAuth()
@@ -104,12 +105,10 @@ export class BatchController {
         message: 'Lote recebido com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (
-        error.message.includes('RN-BAT-001') ||
-        error.message.includes('RN-BAT-002')
-      ) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-BAT-001') || msg.includes('RN-BAT-002')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }

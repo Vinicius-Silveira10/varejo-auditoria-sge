@@ -24,6 +24,7 @@ import { ProcessNfeUseCase } from '../../../core/use-cases/nfe/process-nfe.use-c
 import { GetNotaFiscalDetailsUseCase } from '../../../core/use-cases/nfe/get-nfe-details.use-case';
 import { GetNfeDivergencesUseCase } from '../../../core/use-cases/nfe/get-nfe-divergences.use-case';
 import { ProcessNfeDto } from '../dtos/process-nfe.dto';
+import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('NF-e')
 @ApiBearerAuth()
@@ -90,16 +91,17 @@ export class NfeController {
           lotesGerados: result.lotesGerados,
         },
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-REC-002')) {
-        throw new ConflictException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-REC-002')) {
+        throw new ConflictException(msg);
       }
       if (
-        error.message.includes('XML') ||
-        error.message.includes('vazio') ||
-        error.message.includes('inválid')
+        msg.includes('XML') ||
+        msg.includes('vazio') ||
+        msg.includes('inválid')
       ) {
-        throw new BadRequestException(error.message);
+        throw new BadRequestException(msg);
       }
       throw error;
     }

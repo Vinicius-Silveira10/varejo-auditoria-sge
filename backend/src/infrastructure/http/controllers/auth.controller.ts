@@ -18,6 +18,7 @@ import { LoginDto } from '../dtos/login.dto';
 import { Public } from '../../security/public.decorator';
 import { Roles, Role } from '../../security/roles.decorator';
 import { Throttle } from '@nestjs/throttler';
+import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('Autenticação')
 @Controller('auth')
@@ -48,9 +49,10 @@ export class AuthController {
         message: 'Usuário registrado com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-USR-001')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-USR-001')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -80,12 +82,10 @@ export class AuthController {
       });
       
       return { user: result.user, message: 'Login realizado com sucesso', accessToken: result.accessToken };
-    } catch (error: any) {
-      if (
-        error.message.includes('RN-USR-002') ||
-        error.message.includes('RN-USR-003')
-      ) {
-        throw new UnauthorizedException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-USR-002') || msg.includes('RN-USR-003')) {
+        throw new UnauthorizedException(msg);
       }
       throw error;
     }

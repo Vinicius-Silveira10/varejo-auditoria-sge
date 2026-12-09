@@ -23,6 +23,7 @@ import { RegisterMovementUseCase } from '../../../core/use-cases/movement/regist
 import { GetBatchMovementsUseCase } from '../../../core/use-cases/movement/get-batch-movements.use-case';
 import { DashboardGateway } from '../../websocket/dashboard.gateway';
 import { RegisterMovementDto } from '../dtos/register-movement.dto';
+import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('Movimentações')
 @ApiBearerAuth()
@@ -86,13 +87,14 @@ export class MovementController {
         message: 'Movimentação registrada com sucesso',
         data: result,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
       if (
-        error.message.includes('RN-TRV-002') ||
-        error.message.includes('RN-EXP-001') ||
-        error.message.includes('não encontrado')
+        msg.includes('RN-TRV-002') ||
+        msg.includes('RN-EXP-001') ||
+        msg.includes('não encontrado')
       ) {
-        throw new BadRequestException(error.message);
+        throw new BadRequestException(msg);
       }
       throw error;
     }

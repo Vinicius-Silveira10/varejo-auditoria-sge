@@ -30,6 +30,7 @@ import { VerifyOrderDto } from '../dtos/verify-order.dto';
 import { CreateOrderDto } from '../dtos/create-order.dto';
 
 import { DashboardGateway } from '../../websocket/dashboard.gateway';
+import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('Orders')
 @ApiBearerAuth()
@@ -65,9 +66,10 @@ export class OrderController {
         page: page ? parseInt(page, 10) : undefined,
         limit: limit ? parseInt(limit, 10) : undefined,
       });
-    } catch (error: any) {
-      if (error.message.includes('Status invalido')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('Status invalido')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -108,13 +110,14 @@ export class OrderController {
         message: `Picking do pedido #${id} realizado com sucesso. ${result.totalMovimentacoes} movimentação(ões) gerada(s).`,
         data: result,
       };
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
       if (
-        error.message.includes('RN-EXP-004') ||
-        error.message.includes('RN-EXP-002') ||
-        error.message.includes('RN-EXP-007')
+        msg.includes('RN-EXP-004') ||
+        msg.includes('RN-EXP-002') ||
+        msg.includes('RN-EXP-007')
       ) {
-        throw new BadRequestException(error.message);
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -155,9 +158,10 @@ export class OrderController {
         message: 'Pedido conferido com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-EXP-003')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-EXP-003')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -182,9 +186,10 @@ export class OrderController {
         message: 'Pedido expedido com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-EXP-002')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-EXP-002')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }

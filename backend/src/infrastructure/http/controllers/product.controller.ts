@@ -22,6 +22,7 @@ import { RegisterProductUseCase } from '../../../core/use-cases/product/register
 import { DisableProductUseCase } from '../../../core/use-cases/product/disable-product.use-case';
 import { ClassifyAbcUseCase } from '../../../core/use-cases/product/classify-abc.use-case';
 import { RegisterProductDto } from '../dtos/register-product.dto';
+import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('Produtos')
 @ApiBearerAuth()
@@ -51,9 +52,10 @@ export class ProductController {
         message: 'Produto registrado com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-PROD-001')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-PROD-001')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -75,12 +77,10 @@ export class ProductController {
         message: 'Produto desativado com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (
-        error.message.includes('RN-PROD-002') ||
-        error.message.includes('RN-PROD-003')
-      ) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-PROD-002') || msg.includes('RN-PROD-003')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }

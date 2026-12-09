@@ -12,12 +12,13 @@ import {
   NotFoundException,
   ConflictException,
 } from '../../../core/exceptions/domain.exception';
+import { getErrorMessage } from '../utils/error.util';
 
 @Catch()
 export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
 
-  catch(exception: any, host: ArgumentsHost) {
+  catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
@@ -42,8 +43,9 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       message = { message: exception.message, error: 'Conflict' };
     } else {
       // Erro inesperado → 500 (comportamento original preservado)
+      const rawMessage = getErrorMessage(exception);
       status = HttpStatus.INTERNAL_SERVER_ERROR;
-      message = { message: exception.message || 'Internal server error' };
+      message = { message: rawMessage || 'Internal server error' };
     }
 
     const errorResponse = {
@@ -55,9 +57,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     };
 
     if (status >= 500) {
+      const logMessage = getErrorMessage(exception) || String(exception);
+      const stack = exception instanceof Error ? exception.stack : undefined;
       this.logger.error(
-        `${request.method} ${request.url} - Error: ${exception.message}`,
-        exception.stack,
+        `${request.method} ${request.url} - Error: ${logMessage}`,
+        stack,
       );
     } else {
       this.logger.warn(`${request.method} ${request.url} - Status: ${status}`);

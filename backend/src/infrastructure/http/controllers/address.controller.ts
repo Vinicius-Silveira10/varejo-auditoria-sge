@@ -29,6 +29,7 @@ import { SuggestPutawayUseCase } from '../../../core/use-cases/address/suggest-p
 import { ExecutePutawayUseCase } from '../../../core/use-cases/address/execute-putaway.use-case';
 import { GetAddressCapacityAlertsUseCase } from '../../../core/use-cases/address/get-address-capacity-alerts.use-case';
 import { Roles, Role } from '../../security/roles.decorator';
+import { getErrorMessage } from '../utils/error.util';
 
 
 @ApiTags('Endereços')
@@ -77,9 +78,10 @@ export class AddressController {
         message: 'Endereço registrado com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-ARM-001')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-ARM-001')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -100,12 +102,10 @@ export class AddressController {
         message: 'Endereço desativado com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (
-        error.message.includes('RN-ARM-002') ||
-        error.message.includes('RN-ARM-003')
-      ) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-ARM-002') || msg.includes('RN-ARM-003')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
@@ -140,9 +140,10 @@ export class AddressController {
         message: 'Sugestões de armazenagem calculadas com sucesso',
         data: result,
       };
-    } catch (error: any) {
-      if (error.message.includes('RN-ARM-002')) {
-        throw new BadRequestException(error.message);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-ARM-002')) {
+        throw new BadRequestException(msg);
       }
       throw error;
     }
