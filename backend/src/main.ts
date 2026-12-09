@@ -4,6 +4,8 @@ import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import * as express from 'express';
+import type { Server as HttpServer } from 'http';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './infrastructure/http/filters/http-exception.filter';
 
@@ -13,8 +15,11 @@ async function bootstrap() {
   const env = validateEnv();
   process.env.DATABASE_URL = env.DATABASE_URL;
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.enableShutdownHooks();
+
+  app.use(express.json({ limit: '3mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '3mb' }));
 
   // CORS: origens explícitas lidas de ALLOWED_ORIGINS (separadas por vírgula).
   // NUNCA usar wildcard com credentials: true — browsers rejeitam por spec.
@@ -39,6 +44,11 @@ async function bootstrap() {
     const document = SwaggerModule.createDocument(app, config);
     SwaggerModule.setup('api', app, document);
   }
+
+  const httpServer = app.getHttpServer() as HttpServer;
+  httpServer.requestTimeout = 30_000;
+  httpServer.headersTimeout = 15_000;
+  httpServer.keepAliveTimeout = 10_000;
 
   await app.listen(env.PORT);
 }

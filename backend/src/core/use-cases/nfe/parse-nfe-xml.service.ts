@@ -1,6 +1,8 @@
 import { XMLParser } from 'fast-xml-parser';
 import { BadRequestException } from '@nestjs/common';
 
+export const MAX_NFE_XML_LENGTH = 2 * 1024 * 1024;
+
 export interface ParsedNfeItem {
   sku: string; // cProd (código do produto)
   descricao: string; // xProd (descrição)
@@ -28,12 +30,19 @@ export class ParseNfeXmlService {
       ignoreAttributes: false,
       attributeNamePrefix: '@_',
       removeNSPrefix: true, // Remove namespaces (ex: nfe:, ns:)
+      processEntities: false,
     });
   }
 
   parse(xmlContent: string): ParsedNfe {
     if (!xmlContent || xmlContent.trim().length === 0) {
       throw new BadRequestException('XML da NF-e está vazio ou inválido.');
+    }
+
+    if (xmlContent.length > MAX_NFE_XML_LENGTH) {
+      throw new BadRequestException(
+        `XML da NF-e excede o limite máximo permitido (${MAX_NFE_XML_LENGTH} caracteres).`,
+      );
     }
 
     let parsed: any;
