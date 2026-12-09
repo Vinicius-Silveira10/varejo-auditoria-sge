@@ -24,10 +24,37 @@ jest.mock('socket.io-client', () => ({
 }));
 
 const mockPush = jest.fn();
+const mockRouter = {
+  push: mockPush,
+};
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({
-    push: mockPush,
-  }),
+  useRouter: () => mockRouter,
+  usePathname: () => '/dashboard',
+}));
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
+jest.mock('recharts', () => ({
+  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="recharts-responsive-container">{children}</div>
+  ),
+  BarChart: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="recharts-bar-chart">{children}</div>
+  ),
+  Bar: ({ children }: { children?: React.ReactNode }) => (
+    <div data-testid="recharts-bar">{children}</div>
+  ),
+  XAxis: () => <div data-testid="recharts-xaxis" />,
+  YAxis: () => <div data-testid="recharts-yaxis" />,
+  CartesianGrid: () => <div data-testid="recharts-grid" />,
+  Tooltip: () => <div data-testid="recharts-tooltip" />,
+  Cell: () => <div data-testid="recharts-cell" />,
 }));
 
 const mockKpis = {
@@ -104,15 +131,15 @@ describe('DashboardPage Component', () => {
     });
 
     // Consolidated KPIs
-    expect(screen.getByText('98%')).toBeInTheDocument(); // acuracia
-    expect(screen.getByText('95%')).toBeInTheDocument(); // otif
-    expect(screen.getByText('75%')).toBeInTheDocument(); // occupation
-    expect(screen.getByText('3')).toBeInTheDocument();   // pickingPendente
-    expect(screen.getByText('12')).toBeInTheDocument();  // totalRecontagens
+    expect(screen.getAllByText('98%').length).toBeGreaterThanOrEqual(1); // acuracia
+    expect(screen.getAllByText('95%').length).toBeGreaterThanOrEqual(1); // otif
+    expect(screen.getAllByText('75%').length).toBeGreaterThanOrEqual(1); // occupation
+    expect(screen.getAllByText('3').length).toBeGreaterThanOrEqual(1);   // pickingPendente
+    expect(screen.getAllByText('12').length).toBeGreaterThanOrEqual(1);  // totalRecontagens
 
     // Detailed KPIs
-    expect(screen.getByText('2')).toBeInTheDocument();   // rupturas
-    expect(screen.getByText('5')).toBeInTheDocument();   // dead stock
+    expect(screen.getAllByText('2').length).toBeGreaterThanOrEqual(1);   // rupturas
+    expect(screen.getAllByText('5').length).toBeGreaterThanOrEqual(1);   // dead stock
     expect(screen.getByText(/1\.250,50/)).toBeInTheDocument(); // shrinkage formatted
   });
 

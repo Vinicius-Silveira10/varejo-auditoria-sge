@@ -1,164 +1,264 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import Header from '@/components/Header';
-import { apiFetch } from '@/lib/api';
+import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import { io } from 'socket.io-client';
+import {
+  Activity,
+  AlertTriangle,
+  ArchiveX,
+  CheckCircle2,
+  ClipboardList,
+  DollarSign,
+  Gauge,
+  PackageOpen,
+} from 'lucide-react';
+import { API_URL } from '@/lib/api';
+import { hasRole } from '@/lib/auth';
+import { AppShell } from '@/components/layout/AppShell';
+import { StateMessage } from '@/components/ui/StateMessage';
+import { KpiCard, type KpiTone } from '@/components/dashboard/KpiCard';
+import { RealtimeStatusBar } from '@/components/dashboard/RealtimeStatusBar';
+import { DashboardCharts } from '@/components/dashboard/DashboardCharts';
+import {
+  fetchDashboardSnapshot,
+  type DashboardSnapshot,
+} from '@/services/dashboard.service';
+
+const INITIAL_SNAPSHOT: DashboardSnapshot = {
+  acuracia: null,
+  otif: null,
+  ocupacao: null,
+  pedidosPendentes: null,
+  recontagens: null,
+  rupturas: null,
+  deadStock: null,
+  shrinkage: null,
+  failedCount: 0,
+};
+
+function getPercentTone(value: number | null): KpiTone {
+  if (value === null) return 'default';
+  if (value >= 98) return 'success';
+  if (value >= 95) return 'warning';
+  return 'danger';
+}
+
+function getOccupationTone(value: number | null): KpiTone {
+  if (value === null) return 'default';
+  if (value <= 80) return 'info';
+  if (value <= 90) return 'warning';
+  return 'danger';
+}
+
+function formatCurrency(value: number | null): string {
+  if (value === null) return 'R$ 0,00';
+  return new Intl.NumberFormat('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  }).format(Math.abs(value));
+}
 
 export default function DashboardPage() {
-  const [loading, setLoading] = useState(true);
-  const router = require('next/navigation').useRouter();
-  const { hasRole } = require('@/lib/auth');
-  
-  // Consolidated KPIs
-  const [acuracia, setAcuracia] = useState<number | null>(null);
-  const [otif, setOtif] = useState<number | null>(null);
-  const [ocupacao, setOcupacao] = useState<number | null>(null);
-  const [pedidosPendentes, setPedidosPendentes] = useState<number | null>(null);
-  const [inventarios, setInventarios] = useState<number | null>(null);
+  const router = useRouter();
+  const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
+  const [wsConnected, setWsConnected] = React.useState(false);
+  const [lastUpdatedAt, setLastUpdatedAt] = React.useState<string | null>(null);
+  const [snapshot, setSnapshot] =
+    React.useState<DashboardSnapshot>(INITIAL_SNAPSHOT);
 
-  // Detailed KPIs
-  const [rupturas, setRupturas] = useState<number | null>(null);
-  const [deadStock, setDeadStock] = useState<number | null>(null);
-  const [shrinkage, setShrinkage] = useState<number | null>(null);
+  const applySnapshot = React.useCallback((next: DashboardSnapshot) => {
+    setSnapshot(next);
+    setLastUpdatedAt(
+      new Date().toLocaleTimeString('pt-BR', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }),
+    );
+    setLoading(false);
+    setRefreshing(false);
+  }, []);
 
-  useEffect(() => {
+  const handleManualRefresh = React.useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const next = await fetchDashboardSnapshot();
+      applySnapshot(next);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [applySnapshot]);
+
+  React.useEffect(() => {
     if (!hasRole('GESTOR', 'ADMIN')) {
-      window.dispatchEvent(new CustomEvent('custom-toast', { detail: { type: 'error', message: 'Acesso restrito' } }));
+      window.dispatchEvent(
+        new CustomEvent('custom-toast', {
+          detail: { type: 'error', message: 'Acesso restrito' },
+        }),
+      );
       router.push('/');
       return;
     }
 
-    const fetchData = async () => {
-      try {
-        const [
-          accuracyRes, 
-          otifRes, 
-          occRes, 
-          kpisRes,
-          realtimeRes,
-          rupturesRes,
-          deadStockRes,
-          shrinkageRes
-        ] = await Promise.all([
-          apiFetch('/dashboards/accuracy'),
-          apiFetch('/dashboards/otif'),
-          apiFetch('/dashboards/occupation'),
-          apiFetch('/dashboards/kpis'),
-          apiFetch('/dashboards/realtime'),
-          apiFetch('/dashboards/kpi/ruptures'),
-          apiFetch('/dashboards/kpi/dead-stock'),
-          apiFetch('/dashboards/kpi/shrinkage'),
-        ]);
-
-        setAcuracia(accuracyRes.acuraciaPercentual);
-        setOtif(otifRes.onTimePercentual);
-        setOcupacao(occRes.totalGlobal?.percentual);
-        setPedidosPendentes(realtimeRes.pickingPendente);
-        setInventarios(kpisRes.totalRecontagens);
-        
-        setRupturas(rupturesRes.rupturasCurvaA);
-        setDeadStock(deadStockRes.parados90Dias);
-        setShrinkage(shrinkageRes.perdasAjustes);
-      } catch (error) {
-        console.error('Error fetching dashboard data:', error);
-      } finally {
-        setLoading(false);
+    let active = true;
+    const syncDashboard = async () => {
+      const next = await fetchDashboardSnapshot();
+      if (active) {
+        applySnapshot(next);
       }
     };
 
-    fetchData();
-    // Simple polling every 30s
-    // Documentação (ADR-DASH-002): O intervalo de 30s foi escolhido pois não onera o backend com
-    // chamadas excessivas, mas garante um tempo de resposta aceitável para painéis gerenciais.
-    const interval = setInterval(fetchData, 30000);
-    
-    // WebSocket Listening for real-time immediate updates
-    const { io } = require('socket.io-client');
-    const { API_URL } = require('@/lib/api');
+    void syncDashboard();
+
+    // Polling de fallback a cada 30s (ADR-DASH-002)
+    const interval = setInterval(() => {
+      void syncDashboard();
+    }, 30000);
+
     const socket = io(API_URL, {
-      withCredentials: true
+      withCredentials: true,
     });
-    
-    socket.on('dashboard:update', (data: any) => {
-      console.log('Real-time event received:', data);
-      fetchData();
+
+    socket.on('connect', () => {
+      setWsConnected(true);
+    });
+
+    socket.on('disconnect', () => {
+      setWsConnected(false);
+    });
+
+    socket.on('dashboard:update', () => {
+      void syncDashboard();
     });
 
     return () => {
+      active = false;
       clearInterval(interval);
       socket.disconnect();
     };
-  }, []);
+  }, [applySnapshot, router]);
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col">
-        <Header title="Dashboard Gerencial" />
-        <div className="flex-1 flex justify-center items-center">
-          <p className="text-gray-600 text-lg">Carregando KPIs...</p>
-        </div>
-      </div>
+      <AppShell title="Dashboard Gerencial">
+        <StateMessage variant="loading" message="Carregando KPIs..." />
+      </AppShell>
     );
   }
 
-  const formatCurrency = (value: number | null) => {
-    if (value === null) return 'R$ 0,00';
-    // Format shrinkage (usually negative, so we can absolute it or keep it negative)
-    // The test expects 'R$ 1.250,50' or 'R$ -1.250,50' wait, test expects 'R$ 1.250,50' or does it?
-    // Let me check my test: `expect(screen.getByText('R$ 1.250,50')).toBeInTheDocument();`
-    // And I mocked it as `-1250.50`. Let's format the absolute value or let Intl handle it and adjust test.
-    // I'll format the absolute value as perdas.
-    const absVal = Math.abs(value);
-    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(absVal);
+  const partialFailure = snapshot.failedCount > 0;
+  const formatMetric = (
+    val: number | null,
+    suffix = '',
+  ): string | number => {
+    if (val === null) return partialFailure ? '—' : `0${suffix}`;
+    return suffix ? `${val}${suffix}` : val;
   };
 
   return (
-    <div className="min-h-screen bg-slate-50/50 flex flex-col">
-      <Header title="Dashboard Gerencial" />
-      <main className="flex-1 p-4 md:p-8 max-w-7xl mx-auto w-full relative">
-        <div className="absolute inset-0 bg-gradient-to-br from-indigo-50/40 via-white/20 to-slate-50/40 pointer-events-none" />
-        <div className="relative z-10">
-          <h2 className="text-2xl font-bold text-slate-800 tracking-tight mb-6">Visão Geral</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-            <DashboardCard title="Acurácia" value={`${acuracia ?? 0}%`} glowColor="bg-indigo-500" />
-            <DashboardCard title="OTIF" value={`${otif ?? 0}%`} glowColor="bg-emerald-500" />
-            <DashboardCard title="Ocupação Global" value={`${ocupacao ?? 0}%`} glowColor="bg-amber-500" />
-            <DashboardCard title="Pedidos Pendentes" value={pedidosPendentes ?? 0} glowColor="bg-violet-500" />
-            <DashboardCard title="Recontagens" value={inventarios ?? 0} glowColor="bg-teal-500" />
-          </div>
+    <AppShell title="Dashboard Gerencial">
+      <RealtimeStatusBar
+        wsConnected={wsConnected}
+        lastUpdatedAt={lastUpdatedAt}
+        refreshing={refreshing}
+        onRefresh={() => void handleManualRefresh()}
+      />
 
-          <h2 className="text-2xl font-bold text-slate-800 tracking-tight mb-6 mt-8">Saúde do Estoque (Auditoria)</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <DashboardCard 
-              title="Rupturas (Curva A)" 
-              value={rupturas === 0 ? "Nenhuma ruptura de Curva A no momento" : rupturas ?? 0} 
-              glowColor="bg-rose-500" 
-              subtext="Baseado em saldo contábil — não reflete disponibilidade física imediata"
-              isPositiveEmpty={rupturas === 0}
-            />
-            <DashboardCard 
-              title="Dead Stock (>90 dias)" 
-              value={deadStock === 0 ? "Estoque circulando de forma saudável" : deadStock ?? 0} 
-              glowColor="bg-amber-500" 
-              isPositiveEmpty={deadStock === 0}
-            />
-            <DashboardCard title="Perdas Financeiras (Shrinkage)" value={formatCurrency(shrinkage)} glowColor="bg-rose-700" />
-          </div>
+      {partialFailure && (
+        <StateMessage
+          variant="error"
+          title="Falha ao carregar parte dos indicadores"
+          message={`${snapshot.failedCount} endpoint(s) indisponível(is). Os demais KPIs seguem atualizados.`}
+          actionLabel="Tentar novamente"
+          onAction={() => void handleManualRefresh()}
+          className="mb-6"
+        />
+      )}
+
+      <section aria-label="KPIs Operacionais">
+        <h2 className="mb-4 text-lg font-semibold text-ink">Visão Geral</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <KpiCard
+            title="Acurácia"
+            value={formatMetric(snapshot.acuracia, '%')}
+            tone={getPercentTone(snapshot.acuracia)}
+            icon={<CheckCircle2 className="h-[18px] w-[18px]" />}
+          />
+          <KpiCard
+            title="OTIF"
+            value={formatMetric(snapshot.otif, '%')}
+            tone={getPercentTone(snapshot.otif)}
+            icon={<Activity className="h-[18px] w-[18px]" />}
+          />
+          <KpiCard
+            title="Ocupação Global"
+            value={formatMetric(snapshot.ocupacao, '%')}
+            tone={getOccupationTone(snapshot.ocupacao)}
+            icon={<Gauge className="h-[18px] w-[18px]" />}
+          />
+          <KpiCard
+            title="Pedidos Pendentes"
+            value={formatMetric(snapshot.pedidosPendentes)}
+            tone="info"
+            icon={<PackageOpen className="h-[18px] w-[18px]" />}
+          />
+          <KpiCard
+            title="Recontagens"
+            value={formatMetric(snapshot.recontagens)}
+            tone={(snapshot.recontagens ?? 0) > 0 ? 'warning' : 'info'}
+            icon={<ClipboardList className="h-[18px] w-[18px]" />}
+          />
         </div>
-      </main>
-    </div>
-  );
-}
+      </section>
 
-function DashboardCard({ title, value, glowColor, subtext, isPositiveEmpty }: { title: string, value: string | number, glowColor: string, subtext?: string, isPositiveEmpty?: boolean }) {
-  return (
-    <div className="group relative overflow-hidden bg-white/80 backdrop-blur-md rounded-2xl p-6 border border-slate-100 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300">
-      <div className={`absolute top-0 right-0 w-24 h-24 -mr-8 -mt-8 rounded-full opacity-10 ${glowColor} group-hover:scale-150 transition-transform duration-500`} />
-      <h3 className="relative z-10 text-sm font-semibold text-slate-500 uppercase tracking-wider" title={subtext}>{title}</h3>
-      <p className={`relative z-10 mt-3 ${isPositiveEmpty ? 'text-lg font-medium text-emerald-600' : 'text-3xl font-bold text-slate-900 tracking-tight'}`}>
-        {value}
-      </p>
-      {subtext && <p className="relative z-10 mt-2 text-xs text-slate-400 italic">{subtext}</p>}
-    </div>
+      <section aria-label="Saúde do Estoque" className="mt-8">
+        <h2 className="mb-4 text-lg font-semibold text-ink">
+          Saúde do Estoque (Auditoria)
+        </h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <KpiCard
+            title="Rupturas (Curva A)"
+            value={
+              snapshot.rupturas === 0
+                ? 'Nenhuma ruptura de Curva A no momento'
+                : formatMetric(snapshot.rupturas)
+            }
+            tone={(snapshot.rupturas ?? 0) > 0 ? 'danger' : 'success'}
+            isPositiveEmpty={snapshot.rupturas === 0}
+            subtext="Baseado em saldo contábil — não reflete disponibilidade física imediata"
+            icon={<AlertTriangle className="h-[18px] w-[18px]" />}
+          />
+          <KpiCard
+            title="Dead Stock (>90 dias)"
+            value={
+              snapshot.deadStock === 0
+                ? 'Estoque circulando de forma saudável'
+                : formatMetric(snapshot.deadStock)
+            }
+            tone={(snapshot.deadStock ?? 0) > 0 ? 'warning' : 'success'}
+            isPositiveEmpty={snapshot.deadStock === 0}
+            icon={<ArchiveX className="h-[18px] w-[18px]" />}
+          />
+          <KpiCard
+            title="Perdas Financeiras (Shrinkage)"
+            value={
+              snapshot.shrinkage === null && partialFailure
+                ? '—'
+                : formatCurrency(snapshot.shrinkage)
+            }
+            tone={
+              snapshot.shrinkage !== null && Math.abs(snapshot.shrinkage) > 0
+                ? 'danger'
+                : 'default'
+            }
+            icon={<DollarSign className="h-[18px] w-[18px]" />}
+          />
+        </div>
+      </section>
+
+      <DashboardCharts snapshot={snapshot} />
+    </AppShell>
   );
 }
