@@ -54,8 +54,7 @@ export class VerifyAuditChainUseCase {
       );
 
       const hashMatch = recalculatedHash === hash;
-      const previousHashMatch =
-        (previousHash ?? null) === expectedPreviousHash;
+      const previousHashMatch = (previousHash ?? null) === expectedPreviousHash;
 
       if (!hashMatch || !previousHashMatch) {
         falhas.push({
