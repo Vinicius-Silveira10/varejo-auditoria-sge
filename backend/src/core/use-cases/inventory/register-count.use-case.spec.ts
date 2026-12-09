@@ -239,4 +239,158 @@ describe('RegisterCountUseCase', () => {
       useCase.execute({ contagemId: 1, quantidadeFisica: 10, usuarioId: 1 })
     ).rejects.toThrow('Esta contagem já foi registrada.');
   });
+
+  it('T-010: deve respeitar ordem de locks ContagemInventario < Lote < Endereco e desbloquear antes do ajuste', async () => {
+    const lockMock = jest
+      .fn<Promise<void>, [string, number]>()
+      .mockResolvedValue(undefined);
+    const desbloquearMock = jest.fn().mockResolvedValue({});
+    const updateInvMock = jest.fn().mockResolvedValue({});
+    const updateCountMock = jest.fn().mockResolvedValue({
+      id: 7,
+      loteId: 10,
+      quantidadeTeorica: 100,
+      quantidadeFisica: 95,
+      status: 'DIVERGENTE',
+    });
+    const reqAdjMock = jest.fn().mockResolvedValue({ ajuste: { id: 88 } });
+    const findCountMock = jest.fn().mockResolvedValue({
+      id: 7,
+      loteId: 10,
+      quantidadeTeorica: 100,
+      status: 'PENDENTE',
+    });
+    const findMovMock = jest
+      .fn()
+      .mockResolvedValue([{ id: 1, loteId: 10, enderecoDestinoId: 5 }]);
+
+    type UowCtx = Parameters<Parameters<IUnitOfWork['execute']>[0]>[0];
+    const countRepo = {
+      findById: findCountMock,
+      updateCount: updateCountMock,
+    } as unknown as IInventoryCountRepository;
+    const batchRepo = {
+      updateInventarioStatus: updateInvMock,
+    } as unknown as IBatchRepository;
+    const addrRepo = {
+      desbloquear: desbloquearMock,
+    } as unknown as IAddressRepository;
+    const movRepo = {
+      findByLote: findMovMock,
+    } as unknown as IMovementRepository;
+    const reqAdj = {
+      execute: reqAdjMock,
+    } as unknown as RequestAdjustmentUseCase;
+    const uow: IUnitOfWork = {
+      execute: <T>(cb: (ctx: UowCtx) => Promise<T>): Promise<T> =>
+        cb({
+          inventoryCountRepository: countRepo,
+          loteRepository: batchRepo,
+          addressRepository: addrRepo,
+          movementRepository: movRepo,
+          lockForUpdate: lockMock,
+        } as unknown as UowCtx),
+    };
+
+    const localUseCase = new RegisterCountUseCase(
+      countRepo,
+      batchRepo,
+      reqAdj,
+      addrRepo,
+      movRepo,
+      uow,
+    );
+
+    await localUseCase.execute({
+      contagemId: 7,
+      quantidadeFisica: 95,
+      usuarioId: 2,
+      isRecontagem: true,
+    });
+
+    expect(lockMock.mock.calls).toEqual([
+      ['ContagemInventario', 7],
+      ['Lote', 10],
+      ['Endereco', 5],
+    ]);
+    expect(desbloquearMock.mock.invocationCallOrder[0]).toBeLessThan(
+      reqAdjMock.mock.invocationCallOrder[0],
+    );
+    expect(updateInvMock.mock.invocationCallOrder[0]).toBeLessThan(
+      reqAdjMock.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('T-010: TOCTOU pós-lock deve lançar ConflictException sem mutações se contagem já tiver sido registrada', async () => {
+    const lockMock = jest
+      .fn<Promise<void>, [string, number]>()
+      .mockResolvedValue(undefined);
+    const updateCountMock = jest.fn();
+    const desbloquearMock = jest.fn();
+    const updateInvMock = jest.fn();
+    const reqAdjMock = jest.fn();
+    const findCountMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: 7,
+        loteId: 10,
+        quantidadeTeorica: 100,
+        status: 'PENDENTE',
+      })
+      .mockResolvedValueOnce({
+        id: 7,
+        loteId: 10,
+        quantidadeTeorica: 100,
+        status: 'CONCLUIDO',
+      });
+
+    type UowCtx = Parameters<Parameters<IUnitOfWork['execute']>[0]>[0];
+    const countRepo = {
+      findById: findCountMock,
+      updateCount: updateCountMock,
+    } as unknown as IInventoryCountRepository;
+    const batchRepo = {
+      updateInventarioStatus: updateInvMock,
+    } as unknown as IBatchRepository;
+    const addrRepo = {
+      desbloquear: desbloquearMock,
+    } as unknown as IAddressRepository;
+    const movRepo = {
+      findByLote: jest.fn(),
+    } as unknown as IMovementRepository;
+    const reqAdj = {
+      execute: reqAdjMock,
+    } as unknown as RequestAdjustmentUseCase;
+    const uow: IUnitOfWork = {
+      execute: <T>(cb: (ctx: UowCtx) => Promise<T>): Promise<T> =>
+        cb({
+          inventoryCountRepository: countRepo,
+          loteRepository: batchRepo,
+          addressRepository: addrRepo,
+          movementRepository: movRepo,
+          lockForUpdate: lockMock,
+        } as unknown as UowCtx),
+    };
+
+    const localUseCase = new RegisterCountUseCase(
+      countRepo,
+      batchRepo,
+      reqAdj,
+      addrRepo,
+      movRepo,
+      uow,
+    );
+
+    await expect(
+      localUseCase.execute({
+        contagemId: 7,
+        quantidadeFisica: 100,
+        usuarioId: 2,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(updateCountMock.mock.calls).toHaveLength(0);
+    expect(desbloquearMock.mock.calls).toHaveLength(0);
+    expect(updateInvMock.mock.calls).toHaveLength(0);
+    expect(reqAdjMock.mock.calls).toHaveLength(0);
+  });
 });

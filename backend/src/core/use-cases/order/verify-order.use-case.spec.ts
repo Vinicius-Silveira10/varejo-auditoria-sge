@@ -145,4 +145,46 @@ describe('VerifyOrderUseCase', () => {
       useCase.execute({ pedidoId: 5, conferente1Id: 1 }),
     ).rejects.toThrow('já está com status CONFERIDO');
   });
+
+  it('T-010: TOCTOU pós-lock deve adquirir lock PedidoExpedicao e barrar dupla conferência sem mutação', async () => {
+    const lockMock = jest
+      .fn<Promise<void>, [string, number]>()
+      .mockResolvedValue(undefined);
+    const updateConfMock = jest.fn();
+    const findByIdMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: 8,
+        valorTotal: 500,
+        status: 'SEPARACAO',
+        itens: [],
+      })
+      .mockResolvedValueOnce({
+        id: 8,
+        valorTotal: 500,
+        status: 'CONFERIDO',
+        itens: [],
+      });
+
+    type UowCtx = Parameters<Parameters<IUnitOfWork['execute']>[0]>[0];
+    const orderRepo = {
+      findById: findByIdMock,
+      updateConferentes: updateConfMock,
+    } as unknown as IOrderRepository;
+    const uow: IUnitOfWork = {
+      execute: <T>(cb: (ctx: UowCtx) => Promise<T>): Promise<T> =>
+        cb({
+          orderRepository: orderRepo,
+          lockForUpdate: lockMock,
+        } as unknown as UowCtx),
+    };
+
+    const localUseCase = new VerifyOrderUseCase(orderRepo, uow);
+
+    await expect(
+      localUseCase.execute({ pedidoId: 8, conferente1Id: 10 }),
+    ).rejects.toBeInstanceOf(DomainException);
+    expect(lockMock.mock.calls).toEqual([['PedidoExpedicao', 8]]);
+    expect(updateConfMock.mock.calls).toHaveLength(0);
+  });
 });

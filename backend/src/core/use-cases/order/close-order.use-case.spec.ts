@@ -138,4 +138,64 @@ describe('CloseOrderUseCase', () => {
     await expect(useCase.execute(3)).rejects.toThrow('já está expedido');
     expect(mockOrderRepo.updateStatus).not.toHaveBeenCalled();
   });
+
+  it('T-010: TOCTOU pós-lock deve adquirir lock PedidoExpedicao e barrar duplo fechamento sem mutação', async () => {
+    const lockMock = jest
+      .fn<Promise<void>, [string, number]>()
+      .mockResolvedValue(undefined);
+    const updateStatusMock = jest.fn();
+    const findByIdMock = jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: 9,
+        codigoPedido: 'PED-T010',
+        status: 'CONFERIDO',
+        criadoEm: new Date(),
+        atualizadoEm: new Date(),
+        valorTotal: 100,
+        conferente1Id: 1,
+        conferente2Id: null,
+        itens: [
+          {
+            id: 1,
+            pedidoId: 9,
+            produtoId: 10,
+            quantidadeSolicitada: 5,
+            quantidadeSeparada: 5,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        id: 9,
+        codigoPedido: 'PED-T010',
+        status: 'EXPEDIDO',
+        criadoEm: new Date(),
+        atualizadoEm: new Date(),
+        valorTotal: 100,
+        conferente1Id: 1,
+        conferente2Id: null,
+        itens: [],
+      });
+
+    type UowCtx = Parameters<Parameters<IUnitOfWork['execute']>[0]>[0];
+    const orderRepo = {
+      findById: findByIdMock,
+      updateStatus: updateStatusMock,
+    } as unknown as IOrderRepository;
+    const uow: IUnitOfWork = {
+      execute: <T>(cb: (ctx: UowCtx) => Promise<T>): Promise<T> =>
+        cb({
+          orderRepository: orderRepo,
+          lockForUpdate: lockMock,
+        } as unknown as UowCtx),
+    };
+
+    const localUseCase = new CloseOrderUseCase(orderRepo, uow);
+
+    await expect(localUseCase.execute(9)).rejects.toBeInstanceOf(
+      DomainException,
+    );
+    expect(lockMock.mock.calls).toEqual([['PedidoExpedicao', 9]]);
+    expect(updateStatusMock.mock.calls).toHaveLength(0);
+  });
 });

@@ -64,4 +64,45 @@ describe('PrismaUnitOfWork', () => {
       expect((error as Error).message).not.toContain('Simulated Prisma Transaction Failure');
     }
   });
+
+  it('T-010: deve passar maxWait/timeout, executar SET LOCAL lock_timeout e aceitar ContagemInventario em lockForUpdate', async () => {
+    const executeRawMock = jest.fn().mockResolvedValue(0);
+    const queryRawMock = jest.fn().mockResolvedValue([{ id: 42 }]);
+    const txMock = {
+      $executeRawUnsafe: executeRawMock,
+      $queryRawUnsafe: queryRawMock,
+    };
+    const transactionSpy = jest
+      .fn<
+        Promise<unknown>,
+        [
+          (tx: typeof txMock) => Promise<unknown>,
+          { maxWait?: number; timeout?: number }?,
+        ]
+      >()
+      .mockImplementation(async (cb) => cb(txMock));
+
+    const localUow = new PrismaUnitOfWork(
+      { $transaction: transactionSpy } as unknown as PrismaService,
+      { generateHash: jest.fn() } as unknown as HashService,
+    );
+
+    await localUow.execute(async (ctx) => {
+      await ctx.lockForUpdate('ContagemInventario', 42);
+      await expect(ctx.lockForUpdate('TabelaInvalida', 1)).rejects.toThrow(
+        'Entidade inválida para lock',
+      );
+    });
+
+    expect(transactionSpy.mock.calls[0]?.[1]).toEqual({
+      maxWait: 5000,
+      timeout: 10000,
+    });
+    expect(executeRawMock.mock.calls).toEqual([
+      [`SET LOCAL lock_timeout = '4000ms'`],
+    ]);
+    expect(queryRawMock.mock.calls).toEqual([
+      ['SELECT id FROM "ContagemInventario" WHERE id = $1 FOR UPDATE', 42],
+    ]);
+  });
 });

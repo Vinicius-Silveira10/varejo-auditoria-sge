@@ -152,4 +152,67 @@ describe('PrismaMovementRepository', () => {
     const result = await repository.create(movRequest);
     expect(result.previousHash).toBeNull();
   });
+
+  it('T-010: deve executar gênese ON CONFLICT DO NOTHING, gerar hash 1 vez (sem TEMP) e atualizar ChainPointer 1 vez', async () => {
+    const executeRawMock = jest
+      .fn<Promise<number>, [string, ...unknown[]]>()
+      .mockResolvedValue(1);
+    const queryRawMock = jest.fn().mockResolvedValue([{ lastHash: null }]);
+    const updatePointerMock = jest.fn().mockResolvedValue({});
+    const upsertPointerMock = jest.fn().mockResolvedValue({});
+    const createMovMock = jest.fn().mockResolvedValue({
+      id: 1,
+      tipo: 'ENTRADA',
+      loteId: 1,
+      quantidade: 5,
+      motivo: 'Gênese',
+      enderecoOrigemId: null,
+      enderecoDestinoId: null,
+      usuarioId: 1,
+      criadoEm: new Date(),
+      hash: 'hashUnico',
+      previousHash: null,
+    });
+    const genHashMock = jest
+      .fn<string, [unknown, string | null]>()
+      .mockReturnValue('hashUnico');
+
+    const txMock = {
+      $executeRawUnsafe: executeRawMock,
+      $queryRawUnsafe: queryRawMock,
+      chainPointer: { update: updatePointerMock, upsert: upsertPointerMock },
+      movimentacao: { create: createMovMock },
+    };
+    const localRepo = new PrismaMovementRepository(
+      {
+        $transaction: (cb: (tx: typeof txMock) => Promise<unknown>) =>
+          cb(txMock),
+      } as unknown as PrismaService,
+      { generateHash: genHashMock } as unknown as HashService,
+    );
+
+    await localRepo.create({
+      tipo: 'ENTRADA',
+      loteId: 1,
+      quantidade: 5,
+      motivo: 'Gênese',
+      enderecoOrigemId: null,
+      enderecoDestinoId: null,
+      usuarioId: 1,
+    });
+
+    expect(executeRawMock.mock.calls).toHaveLength(1);
+    expect(String(executeRawMock.mock.calls[0]?.[0])).toContain(
+      'ON CONFLICT ("tabela") DO NOTHING',
+    );
+    expect(executeRawMock.mock.invocationCallOrder[0]).toBeLessThan(
+      queryRawMock.mock.invocationCallOrder[0],
+    );
+    expect(genHashMock.mock.calls).toHaveLength(1);
+    expect(genHashMock.mock.calls[0]?.[1]).toBeNull();
+    expect(updatePointerMock.mock.calls).toEqual([
+      [{ where: { tabela: 'Movimentacao' }, data: { lastHash: 'hashUnico' } }],
+    ]);
+    expect(upsertPointerMock.mock.calls).toHaveLength(0);
+  });
 });
