@@ -19,13 +19,18 @@ export interface AuthenticateUserResponse {
 }
 
 export class AuthenticateUserUseCase {
-  private static cachedDummyHash: string | null = null;
+  private static cachedDummyHashPromise: Promise<string> | null = null;
 
-  private static getFallbackDummyHash(): string {
-    if (!this.cachedDummyHash) {
-      this.cachedDummyHash = bcrypt.hashSync('dummy_timing_salt', 10);
+  private static getFallbackDummyHash(): Promise<string> {
+    if (!this.cachedDummyHashPromise) {
+      this.cachedDummyHashPromise = bcrypt
+        .hash('dummy_timing_salt', 10)
+        .catch((err) => {
+          this.cachedDummyHashPromise = null;
+          throw err;
+        });
     }
-    return this.cachedDummyHash;
+    return this.cachedDummyHashPromise;
   }
 
   constructor(
@@ -39,7 +44,9 @@ export class AuthenticateUserUseCase {
     const user = await this.userRepository.findByEmail(request.email);
 
     // Hash dummy para proteção de Timing Attack sem expor hash hardcoded no código
-    const dummyHash = process.env.AUTH_DUMMY_HASH || AuthenticateUserUseCase.getFallbackDummyHash();
+    const dummyHash =
+      process.env.AUTH_DUMMY_HASH ||
+      (await AuthenticateUserUseCase.getFallbackDummyHash());
 
     if (!user) {
       await bcrypt.compare(request.senhaBruta, dummyHash);

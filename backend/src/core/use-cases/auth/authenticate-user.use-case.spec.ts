@@ -26,6 +26,7 @@ describe('AuthenticateUserUseCase', () => {
 
     useCase = new AuthenticateUserUseCase(mockRepository, mockJwtService);
     jest.clearAllMocks();
+    (bcrypt.hash as jest.Mock).mockResolvedValue('$2b$10$mockedFallbackHash');
   });
 
   it('deve autenticar um usuario com sucesso e retornar o token', async () => {

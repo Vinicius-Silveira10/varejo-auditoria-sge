@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
 import { DashboardGateway } from './dashboard.gateway';
+import { PrismaService } from '../database/prisma/prisma.service';
 
 /**
  * dashboard.gateway.spec.ts
@@ -42,18 +43,34 @@ function makeSocket(opts: {
 }
 
 // ─── Helper: gera um JWT válido para testes ─────────────────────────────────
-function makeValidToken(jwtService: JwtService, payload = { sub: 1, email: 'test@sge.com', perfil: 'ADMIN' }): string {
+function makeValidToken(
+  jwtService: JwtService,
+  payload = { sub: 1, email: 'test@sge.com', perfil: 'ADMIN', tokenVersion: 0 },
+): string {
   return jwtService.sign(payload, { secret: 'test-secret', expiresIn: '1h' });
 }
 
 describe('DashboardGateway — Autenticação WebSocket', () => {
   let gateway: DashboardGateway;
   let jwtService: JwtService;
+  let mockPrismaService: { usuario: { findUnique: jest.Mock } };
 
-  let middleware: (socket: any, next: (err?: any) => void) => void;
+  let middleware: (socket: any, next: (err?: any) => void) => Promise<void> | void;
 
   beforeEach(async () => {
     process.env.JWT_SECRET = 'test-secret';
+
+    mockPrismaService = {
+      usuario: {
+        findUnique: jest.fn().mockImplementation(async ({ where }) => ({
+          id: where.id,
+          ativo: true,
+          tokenVersion: 0,
+          perfil: 'ADMIN',
+          email: where.id === 1 ? 'cookie@sge.com' : 'test@sge.com',
+        })),
+      },
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -61,6 +78,10 @@ describe('DashboardGateway — Autenticação WebSocket', () => {
         {
           provide: JwtService,
           useValue: new JwtService({ secret: 'test-secret' }),
+        },
+        {
+          provide: PrismaService,
+          useValue: mockPrismaService,
         },
       ],
     }).compile();
@@ -171,44 +192,60 @@ describe('DashboardGateway — Autenticação WebSocket', () => {
   // ──────────────────────────────────────────────────────────────────────────
 
   describe('Aceitação de token válido', () => {
-    it('deve aceitar conexão com JWT válido no cookie httpOnly', () => {
+    it('deve aceitar conexão com JWT válido no cookie httpOnly', async () => {
+      mockPrismaService.usuario.findUnique.mockResolvedValueOnce({
+        ativo: true,
+        tokenVersion: 0,
+        perfil: 'ADMIN',
+        email: 'test@sge.com',
+      });
       const token = makeValidToken(jwtService);
       const client = makeSocket({ cookie: `token=${token}` });
       const next = jest.fn();
 
-      middleware(client, next);
+      await middleware(client, next);
 
       expect(next).toHaveBeenCalledWith(); // next sem erro
       expect(client.data.user).toBeDefined();
       expect(client.data.user.email).toBe('test@sge.com');
     });
 
-    it('deve aceitar conexão com JWT válido em handshake.auth.token', () => {
+    it('deve aceitar conexão com JWT válido em handshake.auth.token', async () => {
       const token = makeValidToken(jwtService);
       const client = makeSocket({ authToken: token });
       const next = jest.fn();
 
-      middleware(client, next);
+      await middleware(client, next);
 
       expect(next).toHaveBeenCalledWith();
       expect(client.data.user).toBeDefined();
       expect(client.data.user.perfil).toBe('ADMIN');
     });
 
-    it('deve aceitar conexão com JWT válido em Authorization header', () => {
+    it('deve aceitar conexão com JWT válido em Authorization header', async () => {
       const token = makeValidToken(jwtService);
       const client = makeSocket({ authorizationHeader: `Bearer ${token}` });
       const next = jest.fn();
 
-      middleware(client, next);
+      await middleware(client, next);
 
       expect(next).toHaveBeenCalledWith();
       expect(client.data.user).toBeDefined();
     });
 
-    it('deve priorizar cookie sobre auth.token quando ambos presentes', () => {
-      const validToken = makeValidToken(jwtService, { sub: 1, email: 'cookie@sge.com', perfil: 'ADMIN' });
-      const otherToken = makeValidToken(jwtService, { sub: 2, email: 'auth@sge.com', perfil: 'OPERADOR' });
+    it('deve priorizar cookie sobre auth.token quando ambos presentes', async () => {
+      const validToken = makeValidToken(jwtService, {
+        sub: 1,
+        email: 'cookie@sge.com',
+        perfil: 'ADMIN',
+        tokenVersion: 0,
+      });
+      const otherToken = makeValidToken(jwtService, {
+        sub: 2,
+        email: 'auth@sge.com',
+        perfil: 'OPERADOR',
+        tokenVersion: 0,
+      });
 
       const client = makeSocket({
         cookie: `token=${validToken}`,
@@ -216,7 +253,7 @@ describe('DashboardGateway — Autenticação WebSocket', () => {
       });
       const next = jest.fn();
 
-      middleware(client, next);
+      await middleware(client, next);
 
       expect(next).toHaveBeenCalledWith();
       expect(client.data.user.email).toBe('cookie@sge.com');
