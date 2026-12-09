@@ -96,4 +96,88 @@ describe('ExportAuditCsvUseCase (LGPD & Security)', () => {
     expect(costLine).toContain('cost-hash-1');
     expect(costLine).toContain('prev-cost-hash');
   });
+
+  it('deve fazer streaming CSV multi-chunk por cursor (chunkSize=2 com 5 movimentacoes)', async () => {
+    const movs = Array.from({ length: 5 }, (_, idx) => ({
+      id: idx + 1,
+      tipo: 'ENTRADA',
+      loteId: 10 + idx,
+      quantidade: 10 * (idx + 1),
+      usuarioId: 100 + idx,
+      criadoEm: new Date(`2026-07-0${idx + 1}T10:00:00Z`),
+      hash: `mov-hash-${idx + 1}`,
+      previousHash: idx === 0 ? null : `mov-hash-${idx}`,
+    }));
+
+    const findMovCursor = jest.fn(
+      (afterId: number, take: number) =>
+        Promise.resolve(
+          movs.filter((m) => m.id > afterId).slice(0, take),
+        ) as ReturnType<NonNullable<IMovementRepository['findCursorOrdered']>>,
+    );
+    const findLogCursor = jest.fn(
+      () =>
+        Promise.resolve([]) as ReturnType<
+          NonNullable<ILogCustoRepository['findCursorOrdered']>
+        >,
+    );
+    const findMovAll = jest.fn();
+    const findLogAll = jest.fn();
+
+    const cursorUseCase = new ExportAuditCsvUseCase(
+      {
+        ...mockMovementRepo,
+        findAllOrdered: findMovAll,
+        findCursorOrdered: findMovCursor,
+      },
+      {
+        ...mockLogCustoRepo,
+        findAllOrdered: findLogAll,
+        findCursorOrdered: findLogCursor,
+      },
+    );
+
+    const chunks: string[] = [];
+    for await (const chunk of cursorUseCase.generateCsvChunks(2)) {
+      chunks.push(chunk);
+    }
+
+    expect(findMovAll).not.toHaveBeenCalled();
+    expect(findLogAll).not.toHaveBeenCalled();
+    expect(findMovCursor).toHaveBeenNthCalledWith(1, 0, 2);
+    expect(findMovCursor).toHaveBeenNthCalledWith(2, 2, 2);
+    expect(findMovCursor).toHaveBeenNthCalledWith(3, 4, 2);
+    expect(findLogCursor).toHaveBeenCalledWith(0, 2);
+
+    const streamedCsv = chunks.join('');
+    const lines = streamedCsv.trim().split('\n');
+    expect(lines).toHaveLength(6); // cabecalho + 5 movimentacoes
+    expect(lines[0]).toBe(
+      'TipoLog,Data,TargetId,Quantidade,CustoMedio,UsuarioAnonimizado,Hash,HashAnterior',
+    );
+    expect(lines[5]).toContain('Lote 14');
+    expect(lines[5]).toContain('mov-hash-5');
+  });
+
+  it('deve retornar cabecalho identico a execute() quando nao houver registros no streaming', async () => {
+    const findMovCursor = jest.fn(() => Promise.resolve([]));
+    const findLogCursor = jest.fn(() => Promise.resolve([]));
+
+    const emptyUseCase = new ExportAuditCsvUseCase(
+      { ...mockMovementRepo, findCursorOrdered: findMovCursor },
+      { ...mockLogCustoRepo, findCursorOrdered: findLogCursor },
+    );
+
+    const chunks: string[] = [];
+    for await (const chunk of emptyUseCase.generateCsvChunks(2)) {
+      chunks.push(chunk);
+    }
+
+    const fromExecute = await emptyUseCase.execute();
+    const expectedHeader =
+      'TipoLog,Data,TargetId,Quantidade,CustoMedio,UsuarioAnonimizado,Hash,HashAnterior';
+
+    expect(chunks.join('')).toBe(expectedHeader);
+    expect(fromExecute).toBe(expectedHeader);
+  });
 });

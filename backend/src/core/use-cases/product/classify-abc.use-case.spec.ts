@@ -133,4 +133,127 @@ describe('ClassifyAbcUseCase', () => {
     expect(mockProductRepo.updateCurvaAbc).toHaveBeenCalledWith(1, 'C');
     expect(result[0].curvaAbc).toBe('C');
   });
+
+  it('deve usar updateCurvaAbcBatch em no maximo 3 chamadas (A/B/C) sem chamar updateCurvaAbc', async () => {
+    const mockProducts = [
+      {
+        id: 1,
+        sku: 'P1',
+        descricao: 'P1',
+        categoria: 'Cat',
+        perecivel: false,
+        tipoZonaRequerida: 'SECO',
+        custoMedio: 10,
+        ativo: true,
+        curvaAbc: 'C',
+      },
+      {
+        id: 2,
+        sku: 'P2',
+        descricao: 'P2',
+        categoria: 'Cat',
+        perecivel: false,
+        tipoZonaRequerida: 'SECO',
+        custoMedio: 5,
+        ativo: true,
+        curvaAbc: 'C',
+      },
+      {
+        id: 3,
+        sku: 'P3',
+        descricao: 'P3',
+        categoria: 'Cat',
+        perecivel: false,
+        tipoZonaRequerida: 'SECO',
+        custoMedio: 2,
+        ativo: true,
+        curvaAbc: 'C',
+      },
+    ];
+
+    const findAll = jest.fn().mockResolvedValue(mockProducts);
+    const updateCurvaAbc = jest.fn();
+    const updateCurvaAbcBatch = jest.fn().mockResolvedValue(undefined);
+    const getMovementQuantitiesByProduct = jest.fn().mockResolvedValue([
+      { produtoId: 1, quantidadeTotal: 80 },
+      { produtoId: 2, quantidadeTotal: 30 },
+      { produtoId: 3, quantidadeTotal: 25 },
+    ]);
+
+    const batchUseCase = new ClassifyAbcUseCase(
+      {
+        ...mockProductRepo,
+        findAll,
+        updateCurvaAbc,
+        updateCurvaAbcBatch,
+      },
+      {
+        ...mockMovementRepo,
+        getMovementQuantitiesByProduct,
+      },
+    );
+
+    const result = await batchUseCase.execute({ dias: 30 });
+
+    expect(updateCurvaAbc).not.toHaveBeenCalled();
+    expect(updateCurvaAbcBatch.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(updateCurvaAbcBatch).toHaveBeenCalledWith([1], 'A');
+    expect(updateCurvaAbcBatch).toHaveBeenCalledWith([2], 'B');
+    expect(updateCurvaAbcBatch).toHaveBeenCalledWith([3], 'C');
+    expect(result.find((p) => p.id === 1)?.curvaAbc).toBe('A');
+    expect(result.find((p) => p.id === 2)?.curvaAbc).toBe('B');
+    expect(result.find((p) => p.id === 3)?.curvaAbc).toBe('C');
+  });
+
+  it('deve chamar updateCurvaAbcBatch exatamente 1 vez quando totalAll=0', async () => {
+    const mockProducts = [
+      {
+        id: 1,
+        sku: 'P1',
+        descricao: 'P1',
+        categoria: 'Cat',
+        perecivel: false,
+        tipoZonaRequerida: 'SECO',
+        custoMedio: 10,
+        ativo: true,
+        curvaAbc: 'A',
+      },
+      {
+        id: 2,
+        sku: 'P2',
+        descricao: 'P2',
+        categoria: 'Cat',
+        perecivel: false,
+        tipoZonaRequerida: 'SECO',
+        custoMedio: 5,
+        ativo: true,
+        curvaAbc: 'B',
+      },
+    ];
+
+    const findAll = jest.fn().mockResolvedValue(mockProducts);
+    const updateCurvaAbc = jest.fn();
+    const updateCurvaAbcBatch = jest.fn().mockResolvedValue(undefined);
+    const getMovementQuantitiesByProduct = jest.fn().mockResolvedValue([]);
+
+    const batchUseCase = new ClassifyAbcUseCase(
+      {
+        ...mockProductRepo,
+        findAll,
+        updateCurvaAbc,
+        updateCurvaAbcBatch,
+      },
+      {
+        ...mockMovementRepo,
+        getMovementQuantitiesByProduct,
+      },
+    );
+
+    const result = await batchUseCase.execute({});
+
+    expect(updateCurvaAbc).not.toHaveBeenCalled();
+    expect(updateCurvaAbcBatch).toHaveBeenCalledTimes(1);
+    expect(updateCurvaAbcBatch).toHaveBeenCalledWith([1, 2], 'C');
+    expect(result.every((p) => p.curvaAbc === 'C')).toBe(true);
+  });
 });

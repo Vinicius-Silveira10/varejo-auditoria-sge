@@ -14,6 +14,7 @@ describe('PrismaBatchRepository', () => {
         findMany: jest.fn(),
         update: jest.fn(),
       },
+      $queryRaw: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -117,5 +118,41 @@ describe('PrismaBatchRepository', () => {
       data: { quantidade: novaQuantidade },
     });
     expect(result).toEqual(mockLote);
+  });
+
+  it('deve retornar KPI de estoque morto zerado quando nao houver lotes ativos', async () => {
+    const queryRawMock = jest
+      .fn()
+      .mockResolvedValue([
+        { totalAtivos: BigInt(0), parados90Dias: BigInt(0) },
+      ]);
+    prismaService.$queryRaw = queryRawMock;
+
+    const result = await repository.getDeadStockKpi();
+
+    expect(queryRawMock).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      totalAtivos: 0,
+      parados90Dias: 0,
+      porcentagem: 0,
+    });
+  });
+
+  it('deve calcular KPI de estoque morto corretamente para mix de lotes ativos e parados', async () => {
+    const queryRawMock = jest
+      .fn()
+      .mockResolvedValue([
+        { totalAtivos: BigInt(10), parados90Dias: BigInt(3) },
+      ]);
+    prismaService.$queryRaw = queryRawMock;
+
+    const result = await repository.getDeadStockKpi();
+
+    expect(queryRawMock).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({
+      totalAtivos: 10,
+      parados90Dias: 3,
+      porcentagem: 30,
+    });
   });
 });
