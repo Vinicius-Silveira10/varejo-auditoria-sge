@@ -22,10 +22,49 @@ jest.mock('@/lib/api', () => ({
   setUser: jest.fn(),
 }));
 
-describe('LoginPage (T-014)', () => {
+describe('LoginPage (T-020)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     window.localStorage.clear();
+  });
+
+  it('renderiza cabeçalho, hero, rodapé e alterna entre as 3 abas de perfil', () => {
+    render(<LoginPage />);
+
+    expect(screen.getByText('SGE Fortal')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', {
+        name: /Gestão Logística & Auditoria de Estoque/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('© 2026 SGE Fortal. Todos os direitos reservados.'),
+    ).toBeInTheDocument();
+
+    const operadorTab = screen.getByRole('tab', { name: 'Operador' });
+    const gestorTab = screen.getByRole('tab', { name: 'Gestor' });
+    const adminTab = screen.getByRole('tab', { name: 'Admin' });
+
+    expect(operadorTab).toHaveAttribute('aria-selected', 'true');
+    expect(gestorTab).toHaveAttribute('aria-selected', 'false');
+    expect(adminTab).toHaveAttribute('aria-selected', 'false');
+    expect(
+      screen.getByRole('heading', { name: 'Acesso do Operador' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(gestorTab);
+    expect(gestorTab).toHaveAttribute('aria-selected', 'true');
+    expect(operadorTab).toHaveAttribute('aria-selected', 'false');
+    expect(
+      screen.getByRole('heading', { name: 'Acesso do Gestor' }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(adminTab);
+    expect(adminTab).toHaveAttribute('aria-selected', 'true');
+    expect(gestorTab).toHaveAttribute('aria-selected', 'false');
+    expect(
+      screen.getByRole('heading', { name: 'Acesso Administrativo' }),
+    ).toBeInTheDocument();
   });
 
   it('deve realizar submit valido chamando apiFetch, setUser e redirecionando para / sem salvar JWT no localStorage', async () => {
@@ -41,6 +80,7 @@ describe('LoginPage (T-014)', () => {
 
     render(<LoginPage />);
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Admin' }));
     fireEvent.change(screen.getByLabelText('E-mail'), {
       target: { value: 'admin@fortal.com.br' },
     });
@@ -101,6 +141,27 @@ describe('LoginPage (T-014)', () => {
     expect(alert).toHaveTextContent('RN-USR-002: Credenciais inválidas');
     expect(setUser).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('não deve duplicar alerta inline quando ocorrer Rate limit atingido', async () => {
+    (apiFetch as jest.Mock).mockRejectedValueOnce(
+      new Error('Rate limit atingido'),
+    );
+
+    render(<LoginPage />);
+
+    fireEvent.change(screen.getByLabelText('E-mail'), {
+      target: { value: 'admin@fortal.com.br' },
+    });
+    fireEvent.change(screen.getByLabelText('Senha'), {
+      target: { value: '123456' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    await waitFor(() => {
+      expect(apiFetch).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('deve exibir estado loading durante o envio e restaurar o botao ao concluir', async () => {
