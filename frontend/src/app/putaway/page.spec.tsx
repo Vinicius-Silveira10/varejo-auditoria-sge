@@ -320,5 +320,60 @@ describe('PutawayPage (/putaway)', () => {
       );
     });
     expect(screen.getByText(/RN-INV-006/)).toBeInTheDocument();
+
+    fireEvent.change(enderecoInput, { target: { value: '97' } });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Confirmar Armazenagem' }),
+      );
+    });
+    expect(screen.getByText(/RN-TRV-002/)).toBeInTheDocument();
+  });
+
+  it('valida quantidade acima da pendencia, trata erro em suggest-putaway e limpa selecao ao clicar em Cancelar', async () => {
+    (apiFetch as jest.Mock).mockImplementation((endpoint: string) => {
+      if (endpoint === '/batches/pending-putaway') {
+        return Promise.resolve({ data: [sampleBatches[0]] });
+      }
+      if (endpoint.startsWith('/addresses/suggest-putaway')) {
+        return Promise.reject(new Error('Serviço de sugestão indisponível'));
+      }
+      return Promise.resolve({});
+    });
+
+    await act(async () => {
+      render(<PutawayPage />);
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Armazenar' }));
+    });
+
+    expect(
+      screen.getByText('Serviço de sugestão indisponível'),
+    ).toBeInTheDocument();
+
+    const enderecoInput = screen.getByLabelText('Endereço Destino (ID)');
+    const qtdInput = screen.getByLabelText('Quantidade');
+
+    fireEvent.change(enderecoInput, { target: { value: '5' } });
+    fireEvent.change(qtdInput, { target: { value: '61' } });
+
+    const form = enderecoInput.closest('form');
+    expect(form).not.toBeNull();
+    await act(async () => {
+      fireEvent.submit(form!);
+    });
+
+    expect(
+      screen.getByText('A quantidade deve estar entre 1 e 60.'),
+    ).toBeInTheDocument();
+    const postCalls = (apiFetch as jest.Mock).mock.calls.filter(
+      (call) => call[0] === '/addresses/putaway',
+    );
+    expect(postCalls).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.getByText('Nenhum lote selecionado')).toBeInTheDocument();
   });
 });
