@@ -293,4 +293,80 @@ describe('MovementsPage (/movements)', () => {
       screen.getByText('Nenhuma movimentação para este lote'),
     ).toBeInTheDocument();
   });
+
+  it('trata busca por etiqueta inexistente, erro RN-ARM-001 e nao recarrega historico quando outro lote e movimentado', async () => {
+    let historyCallsFor42 = 0;
+    (apiFetch as jest.Mock).mockImplementation(
+      (endpoint: string, options?: RequestInit) => {
+        if (endpoint === '/batches/number/INEXISTENTE') {
+          return Promise.resolve({});
+        }
+        if (endpoint === '/movements/batch/42') {
+          historyCallsFor42 += 1;
+          return Promise.resolve({ data: sampleHistory });
+        }
+        if (endpoint === '/movements' && options?.method === 'POST') {
+          const parsed = JSON.parse(String(options.body));
+          if (parsed.loteId === 77) {
+            return Promise.reject(
+              new Error('RN-ARM-001: Capacidade física do endereço excedida.'),
+            );
+          }
+          return Promise.resolve({
+            message: 'Movimentação registrada com sucesso',
+            data: { id: 9, tipo: 'ENTRADA', loteId: parsed.loteId, quantidade: 5 },
+          });
+        }
+        return Promise.resolve({ data: [] });
+      },
+    );
+
+    await act(async () => {
+      render(<MovementsPage />);
+    });
+
+    // Busca por etiqueta inexistente exibe alerta inline
+    fireEvent.change(
+      screen.getByLabelText('Buscar lote por etiqueta (opcional)'),
+      { target: { value: 'INEXISTENTE' } },
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Buscar lote' }));
+    });
+    expect(screen.getByText('Lote não encontrado.')).toBeInTheDocument();
+
+    // Consulta histórico do lote 42
+    fireEvent.change(screen.getByLabelText('ID do Lote para histórico'), {
+      target: { value: '42' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Consultar' }));
+    });
+    expect(historyCallsFor42).toBe(1);
+
+    // Erro RN-ARM-001 preserva campos preenchidos
+    const loteInput = screen.getByLabelText('ID do Lote') as HTMLInputElement;
+    const qtyInput = screen.getByLabelText('Quantidade') as HTMLInputElement;
+    fireEvent.change(loteInput, { target: { value: '77' } });
+    fireEvent.change(qtyInput, { target: { value: '500' } });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Registrar Movimentação' }),
+      );
+    });
+    expect(
+      screen.getByText('RN-ARM-001: Capacidade física do endereço excedida.'),
+    ).toBeInTheDocument();
+    expect(loteInput.value).toBe('77');
+
+    // Movimentar outro lote (99) não deve refazer GET /movements/batch/42
+    fireEvent.change(loteInput, { target: { value: '99' } });
+    fireEvent.change(qtyInput, { target: { value: '5' } });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Registrar Movimentação' }),
+      );
+    });
+    expect(historyCallsFor42).toBe(1);
+  });
 });
