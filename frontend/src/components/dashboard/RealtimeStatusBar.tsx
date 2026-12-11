@@ -19,7 +19,7 @@ export function RealtimeStatusBar({
   onRefresh,
 }: RealtimeStatusBarProps) {
   return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-subtle px-4 py-3">
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-page px-4 py-3 shadow-xs">
       <div className="flex flex-wrap items-center gap-3">
         {wsConnected ? (
           <Badge variant="success">

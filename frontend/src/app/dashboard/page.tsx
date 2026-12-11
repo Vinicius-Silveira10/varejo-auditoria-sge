@@ -3,16 +3,7 @@
 import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import { io } from 'socket.io-client';
-import {
-  Activity,
-  AlertTriangle,
-  ArchiveX,
-  CheckCircle2,
-  ClipboardList,
-  DollarSign,
-  Gauge,
-  PackageOpen,
-} from 'lucide-react';
+import { Activity, CheckCircle2, Gauge, PackageOpen } from 'lucide-react';
 import { API_URL } from '@/lib/api';
 import { hasRole } from '@/lib/auth';
 import { AppShell } from '@/components/layout/AppShell';
@@ -20,6 +11,11 @@ import { StateMessage } from '@/components/ui/StateMessage';
 import { KpiCard, type KpiTone } from '@/components/dashboard/KpiCard';
 import { RealtimeStatusBar } from '@/components/dashboard/RealtimeStatusBar';
 import { DashboardCharts } from '@/components/dashboard/DashboardCharts';
+import {
+  OperationalAttentionCard,
+  QuickIndicatorsCard,
+  StockHealthCard,
+} from '@/components/dashboard/DashboardSidePanels';
 import {
   fetchDashboardSnapshot,
   type DashboardSnapshot,
@@ -179,7 +175,7 @@ export default function DashboardPage() {
 
       <section aria-label="KPIs Operacionais">
         <h2 className="mb-4 text-lg font-semibold text-ink">Visão Geral</h2>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <KpiCard
             title="Acurácia"
             value={formatMetric(snapshot.acuracia, '%')}
@@ -204,61 +200,33 @@ export default function DashboardPage() {
             tone="info"
             icon={<PackageOpen className="h-[18px] w-[18px]" />}
           />
-          <KpiCard
-            title="Recontagens"
-            value={formatMetric(snapshot.recontagens)}
-            tone={(snapshot.recontagens ?? 0) > 0 ? 'warning' : 'info'}
-            icon={<ClipboardList className="h-[18px] w-[18px]" />}
-          />
         </div>
       </section>
 
-      <section aria-label="Saúde do Estoque" className="mt-8">
-        <h2 className="mb-4 text-lg font-semibold text-ink">
-          Saúde do Estoque (Auditoria)
-        </h2>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <KpiCard
-            title="Rupturas (Curva A)"
-            value={
-              snapshot.rupturas === 0
-                ? 'Nenhuma ruptura de Curva A no momento'
-                : formatMetric(snapshot.rupturas)
-            }
-            tone={(snapshot.rupturas ?? 0) > 0 ? 'danger' : 'success'}
-            isPositiveEmpty={snapshot.rupturas === 0}
-            subtext="Baseado em saldo contábil — não reflete disponibilidade física imediata"
-            icon={<AlertTriangle className="h-[18px] w-[18px]" />}
-          />
-          <KpiCard
-            title="Dead Stock (>90 dias)"
-            value={
-              snapshot.deadStock === 0
-                ? 'Estoque circulando de forma saudável'
-                : formatMetric(snapshot.deadStock)
-            }
-            tone={(snapshot.deadStock ?? 0) > 0 ? 'warning' : 'success'}
-            isPositiveEmpty={snapshot.deadStock === 0}
-            icon={<ArchiveX className="h-[18px] w-[18px]" />}
-          />
-          <KpiCard
-            title="Perdas Financeiras (Shrinkage)"
-            value={
-              snapshot.shrinkage === null && partialFailure
-                ? '—'
-                : formatCurrency(snapshot.shrinkage)
-            }
-            tone={
-              snapshot.shrinkage !== null && Math.abs(snapshot.shrinkage) > 0
-                ? 'danger'
-                : 'default'
-            }
-            icon={<DollarSign className="h-[18px] w-[18px]" />}
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          <DashboardCharts snapshot={snapshot} />
+          <OperationalAttentionCard
+            pedidosPendentes={snapshot.pedidosPendentes}
+            recontagens={snapshot.recontagens}
+            partialFailure={partialFailure}
           />
         </div>
-      </section>
 
-      <DashboardCharts snapshot={snapshot} />
+        <div className="space-y-6 lg:col-span-4">
+          <QuickIndicatorsCard
+            acuracia={snapshot.acuracia}
+            otif={snapshot.otif}
+            ocupacao={snapshot.ocupacao}
+            partialFailure={partialFailure}
+          />
+          <StockHealthCard
+            snapshot={snapshot}
+            partialFailure={partialFailure}
+            formatCurrency={formatCurrency}
+          />
+        </div>
+      </div>
     </AppShell>
   );
 }

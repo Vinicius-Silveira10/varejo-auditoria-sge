@@ -75,7 +75,7 @@ export function DashboardCharts({ snapshot }: DashboardChartsProps) {
   return (
     <section
       aria-label="Gráficos gerenciais"
-      className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2"
+      className="grid grid-cols-1 gap-4 xl:grid-cols-2"
     >
       <Card
         title="Indicadores Percentuais"

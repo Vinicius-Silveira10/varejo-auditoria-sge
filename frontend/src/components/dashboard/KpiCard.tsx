@@ -47,7 +47,7 @@ export function KpiCard({
         </h3>
         <span
           aria-hidden="true"
-          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${iconToneClasses[tone]}`}
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl p-2.5 ${iconToneClasses[tone]}`}
         >
           {icon}
         </span>
