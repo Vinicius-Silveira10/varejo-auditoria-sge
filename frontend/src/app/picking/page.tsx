@@ -1,208 +1,284 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import Header from '@/components/Header';
-import { apiFetch } from '@/lib/api';
+import * as React from 'react';
+import { useRouter } from 'next/navigation';
+import { getUser } from '@/lib/api';
+import { hasRole } from '@/lib/auth';
+import { AppShell } from '@/components/layout/AppShell';
+import { OrdersQueue } from '@/components/picking/OrdersQueue';
+import { PickingExecutionPanel } from '@/components/picking/PickingExecutionPanel';
+import { CreateOrderCard } from '@/components/picking/CreateOrderCard';
+import {
+  closeOrder,
+  fetchOrders,
+  pickOrder,
+  verifyOrder,
+  type Order,
+  type OrderStatus,
+} from '@/services/picking.service';
 
-// Tipagem simplificada para UI
-interface OrderItem {
-  id: number;
-  produtoId: number;
-  quantidadeSolicitada: number;
-  quantidadeSeparada: number;
+function subscribeStorage(callback: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  return () => window.removeEventListener('storage', callback);
 }
 
-interface Order {
-  id: number;
-  status: string;
-  createdAt: string;
-  itens: OrderItem[];
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
 }
 
 export default function PickingPage() {
-  const [orders, setOrders] = useState<Order[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [viewState, setViewState] = useState<'LIST' | 'SEPARANDO' | 'CONFERINDO' | 'EXPEDINDO'>('LIST');
-  const [currentOrder, setCurrentOrder] = useState<Order | null>(null);
+  const router = useRouter();
+  const canCreateOrder = React.useSyncExternalStore(
+    subscribeStorage,
+    () => hasRole('GESTOR', 'ADMIN'),
+    () => false,
+  );
 
-  const [conferente1Id, setConferente1Id] = useState('');
-  const [conferente2Id, setConferente2Id] = useState('');
+  const [activeStatus, setActiveStatus] =
+    React.useState<OrderStatus>('PENDENTE');
+  const [orders, setOrders] = React.useState<Order[]>([]);
+  const [loadingOrders, setLoadingOrders] = React.useState(true);
+  const [ordersError, setOrdersError] = React.useState<string | null>(null);
 
-  useEffect(() => {
-    fetchOrders();
+  const [selectedOrder, setSelectedOrder] = React.useState<Order | null>(null);
+  const [conferente1Id, setConferente1Id] = React.useState('');
+  const [conferente2Id, setConferente2Id] = React.useState('');
+  const [pickingInProgress, setPickingInProgress] = React.useState(false);
+  const [verifyingInProgress, setVerifyingInProgress] = React.useState(false);
+  const [closingInProgress, setClosingInProgress] = React.useState(false);
+  const [actionError, setActionError] = React.useState('');
+
+  const loadOrders = React.useCallback(async (status: OrderStatus) => {
+    setLoadingOrders(true);
+    setOrdersError(null);
+    try {
+      const data = await fetchOrders(status, 1, 20);
+      setOrders(data);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error, 'Erro ao carregar fila de pedidos.');
+      if (msg !== 'Sessão expirada' && msg !== 'Rate limit atingido') {
+        setOrdersError(msg);
+      }
+    } finally {
+      setLoadingOrders(false);
+    }
   }, []);
 
-  const dispatchToast = (type: 'success' | 'error', message: string) => {
-    window.dispatchEvent(
-      new CustomEvent('custom-toast', { detail: { type, message } })
-    );
-  };
-
-  const fetchOrders = async () => {
-    try {
-      setLoading(true);
-      const res = await apiFetch('/orders?status=PENDENTE&page=1&limit=20');
-      setOrders(res.data || []);
-    } catch (err: any) {
-      dispatchToast('error', err.message || 'Erro ao buscar pedidos');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const startPicking = async (order: Order) => {
-    setCurrentOrder(order);
-    setViewState('SEPARANDO');
-    setConferente1Id('');
-    setConferente2Id('');
-
-    try {
-      await apiFetch(`/orders/${order.id}/pick`, { method: 'POST' });
-      setViewState('CONFERINDO');
-    } catch (err: any) {
-      dispatchToast('error', err.message || 'Erro ao iniciar separação');
-      setCurrentOrder(null);
-      setViewState('LIST');
-    }
-  };
-
-  const verifyOrder = async () => {
-    if (!currentOrder) return;
-    if (!conferente1Id || !conferente2Id) {
-      dispatchToast('error', 'Preencha os dois crachás de conferência');
+  React.useEffect(() => {
+    const user = getUser();
+    if (!user) {
+      router.push('/login');
       return;
     }
 
+    let active = true;
+    const syncOrders = async () => {
+      try {
+        const data = await fetchOrders(activeStatus, 1, 20);
+        if (active) {
+          setOrders(data);
+          setOrdersError(null);
+        }
+      } catch (error: unknown) {
+        const msg = getErrorMessage(
+          error,
+          'Erro ao carregar fila de pedidos.',
+        );
+        if (
+          active &&
+          msg !== 'Sessão expirada' &&
+          msg !== 'Rate limit atingido'
+        ) {
+          setOrdersError(msg);
+        }
+      } finally {
+        if (active) {
+          setLoadingOrders(false);
+        }
+      }
+    };
+
+    void syncOrders();
+
+    return () => {
+      active = false;
+    };
+  }, [activeStatus, router]);
+
+  const handleStatusChange = React.useCallback((status: OrderStatus) => {
+    setLoadingOrders(true);
+    setOrdersError(null);
+    setActiveStatus(status);
+    setSelectedOrder(null);
+    setActionError('');
+  }, []);
+
+  const handleSelectOrder = React.useCallback((order: Order) => {
+    setSelectedOrder(order);
+    setConferente1Id('');
+    setConferente2Id('');
+    setActionError('');
+  }, []);
+
+  const handlePickOrder = async () => {
+    if (!selectedOrder) return;
+    setPickingInProgress(true);
+    setActionError('');
+
     try {
-      await apiFetch(`/orders/${currentOrder.id}/verify`, { 
-        method: 'PATCH',
-        body: JSON.stringify({
-          conferente1Id: Number(conferente1Id),
-          conferente2Id: Number(conferente2Id)
-        })
-      });
-      setViewState('EXPEDINDO');
-      dispatchToast('success', 'Conferência concluída!');
-    } catch (err: any) {
-      dispatchToast('error', err.message || 'Erro na conferência');
+      const response = await pickOrder(selectedOrder.id);
+      setSelectedOrder((prev) =>
+        prev ? { ...prev, status: 'SEPARACAO' } : prev,
+      );
+      setConferente1Id('');
+      setConferente2Id('');
+
+      window.dispatchEvent(
+        new CustomEvent('custom-toast', {
+          detail: {
+            type: 'success',
+            message: response.message || 'Separação FEFO concluída.',
+          },
+        }),
+      );
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error, 'Erro ao iniciar separação FEFO.');
+      if (msg !== 'Sessão expirada' && msg !== 'Rate limit atingido') {
+        setActionError(msg);
+      }
+    } finally {
+      setPickingInProgress(false);
     }
   };
 
-  const closeOrder = async () => {
-    if (!currentOrder) return;
+  const handleVerifyOrder = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
+    event.preventDefault();
+    if (!selectedOrder) return;
+
+    const c1 = Number.parseInt(conferente1Id, 10);
+    const c2 = Number.parseInt(conferente2Id, 10);
+
+    if (!conferente1Id.trim() || !conferente2Id.trim() || Number.isNaN(c1) || Number.isNaN(c2) || c1 < 1 || c2 < 1) {
+      setActionError('Preencha os IDs válidos dos dois conferentes.');
+      return;
+    }
+
+    if (c1 === c2) {
+      setActionError(
+        'RN-EXP-003: Os dois conferentes devem ser distintos.',
+      );
+      return;
+    }
+
+    setVerifyingInProgress(true);
+    setActionError('');
+
     try {
-      await apiFetch(`/orders/${currentOrder.id}/close`, { method: 'PATCH' });
-      dispatchToast('success', 'Pedido fechado com sucesso!');
-      setCurrentOrder(null);
-      setViewState('LIST');
-      fetchOrders();
-    } catch (err: any) {
-      dispatchToast('error', err.message || 'Erro ao fechar pedido');
+      const response = await verifyOrder(selectedOrder.id, {
+        conferente1Id: c1,
+        conferente2Id: c2,
+      });
+
+      setSelectedOrder((prev) =>
+        prev ? { ...prev, status: 'CONFERIDO' } : prev,
+      );
+
+      window.dispatchEvent(
+        new CustomEvent('custom-toast', {
+          detail: {
+            type: 'success',
+            message: response.message || 'Dupla conferência concluída.',
+          },
+        }),
+      );
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error, 'Erro na dupla conferência.');
+      if (msg !== 'Sessão expirada' && msg !== 'Rate limit atingido') {
+        setActionError(msg);
+      }
+    } finally {
+      setVerifyingInProgress(false);
+    }
+  };
+
+  const handleCloseOrder = async () => {
+    if (!selectedOrder) return;
+    setClosingInProgress(true);
+    setActionError('');
+
+    try {
+      const response = await closeOrder(selectedOrder.id);
+
+      window.dispatchEvent(
+        new CustomEvent('custom-toast', {
+          detail: {
+            type: 'success',
+            message: response.message || 'Pedido expedido com sucesso.',
+          },
+        }),
+      );
+
+      setSelectedOrder(null);
+      setConferente1Id('');
+      setConferente2Id('');
+      await loadOrders(activeStatus);
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error, 'Erro ao expedir pedido.');
+      if (msg !== 'Sessão expirada' && msg !== 'Rate limit atingido') {
+        setActionError(msg);
+      }
+    } finally {
+      setClosingInProgress(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <Header title="Picking / Expedição" />
-      <main className="max-w-5xl mx-auto p-6">
-        
-        {viewState === 'LIST' && (
-          <div>
-            <h2 className="text-xl font-bold text-slate-800 mb-4">Fila de Separação</h2>
-            {loading ? (
-              <div className="text-slate-600">Carregando pedidos...</div>
-            ) : orders.length === 0 ? (
-              <div className="text-slate-600">Nenhum pedido pendente.</div>
-            ) : (
-              <div className="grid gap-4">
-                {orders.map(order => (
-                  <div key={order.id} className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex justify-between items-center">
-                    <div>
-                      <h3 className="font-semibold text-slate-800">Pedido #{order.id}</h3>
-                      <p className="text-sm text-slate-500">
-                        Status: <span className="font-medium text-amber-600">{order.status}</span>
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => startPicking(order)}
-                      className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-indigo-700 transition"
-                    >
-                      Iniciar Separação
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+    <AppShell title="Expedição">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          <OrdersQueue
+            orders={orders}
+            activeStatus={activeStatus}
+            selectedOrderId={selectedOrder?.id ?? null}
+            loading={loadingOrders}
+            error={ordersError}
+            onStatusChange={handleStatusChange}
+            onRefresh={() => loadOrders(activeStatus)}
+            onSelectOrder={handleSelectOrder}
+          />
 
-        {viewState === 'SEPARANDO' && currentOrder && (
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-xl font-bold text-slate-800 mb-4">
-              Separando Pedido #{currentOrder.id}
-            </h2>
-            <div className="animate-pulse flex space-x-4">
-              <div className="flex-1 space-y-4 py-1">
-                <div className="h-4 bg-slate-200 rounded w-3/4"></div>
-                <div className="space-y-2">
-                  <div className="h-4 bg-slate-200 rounded"></div>
-                  <div className="h-4 bg-slate-200 rounded w-5/6"></div>
-                </div>
-              </div>
-            </div>
-            <p className="text-slate-500 mt-4 text-sm">Processando filas FEFO e reservando lotes...</p>
-          </div>
-        )}
+          {canCreateOrder && (
+            <CreateOrderCard onOrderCreated={() => loadOrders(activeStatus)} />
+          )}
+        </div>
 
-        {viewState === 'CONFERINDO' && currentOrder && (
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-xl font-bold text-slate-800 mb-4">
-              Conferindo Pedido #{currentOrder.id}
-            </h2>
-            <p className="text-slate-600 mb-6">Insira as credenciais da dupla de conferentes (RN-EXP-003).</p>
-            
-            <div className="flex gap-4 mb-6">
-              <input
-                type="number"
-                placeholder="Crachá Conferente 1"
-                value={conferente1Id}
-                onChange={(e) => setConferente1Id(e.target.value)}
-                className="border border-slate-300 rounded-lg px-4 py-2 w-full focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-              <input
-                type="number"
-                placeholder="Crachá Conferente 2"
-                value={conferente2Id}
-                onChange={(e) => setConferente2Id(e.target.value)}
-                className="border border-slate-300 rounded-lg px-4 py-2 w-full focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-
-            <button
-              onClick={verifyOrder}
-              className="bg-emerald-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-emerald-700 transition"
-            >
-              Finalizar Conferência
-            </button>
-          </div>
-        )}
-
-        {viewState === 'EXPEDINDO' && currentOrder && (
-          <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
-            <h2 className="text-xl font-bold text-slate-800 mb-4">
-              Expedindo Pedido #{currentOrder.id}
-            </h2>
-            <p className="text-slate-600 mb-6">Todos os itens foram conferidos. Pronto para lacrar e emitir nota.</p>
-            <button
-              onClick={closeOrder}
-              className="bg-blue-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-blue-700 transition"
-            >
-              Fechar Pedido
-            </button>
-          </div>
-        )}
-
-      </main>
-    </div>
+        <div className="lg:col-span-5">
+          <PickingExecutionPanel
+            selectedOrder={selectedOrder}
+            conferente1Id={conferente1Id}
+            conferente2Id={conferente2Id}
+            pickingInProgress={pickingInProgress}
+            verifyingInProgress={verifyingInProgress}
+            closingInProgress={closingInProgress}
+            errorMsg={actionError}
+            onConferente1Change={setConferente1Id}
+            onConferente2Change={setConferente2Id}
+            onPickOrder={handlePickOrder}
+            onVerifyOrder={handleVerifyOrder}
+            onCloseOrder={handleCloseOrder}
+            onClearSelection={() => {
+              setSelectedOrder(null);
+              setActionError('');
+            }}
+          />
+        </div>
+      </div>
+    </AppShell>
   );
 }
