@@ -349,5 +349,139 @@ describe('PickingPage (/picking)', () => {
       }),
     });
     expect(screen.getByText('Pedido criado com sucesso')).toBeInTheDocument();
+
+    // Testa adicionar/remover item e recolher card de Novo Pedido
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar item' }));
+    expect(screen.getByLabelText('Produto (ID) #2')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remover item 2' }));
+    expect(screen.queryByLabelText('Produto (ID) #2')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recolher' }));
+    expect(
+      screen.queryByLabelText('Código do Pedido'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('exibe StateMessage inline em erros RN-EXP-007/RN-INV-006/RN-TRV-002 no picking e RN-EXP-002 no verify/close preservando campos', async () => {
+    let pickAttempt = 0;
+    (apiFetch as jest.Mock).mockImplementation(
+      (endpoint: string, options?: RequestInit) => {
+        if (endpoint.startsWith('/orders?status=PENDENTE')) {
+          return Promise.resolve({ data: [pendingOrder] });
+        }
+        if (endpoint.startsWith('/orders?status=SEPARACAO')) {
+          return Promise.resolve({ data: [separacaoOrder] });
+        }
+        if (endpoint.startsWith('/orders?status=EXPEDIDO')) {
+          return Promise.resolve({
+            data: [
+              {
+                id: 104,
+                codigoPedido: 'PED-104',
+                status: 'EXPEDIDO',
+                createdAt: '2026-12-11T12:00:00.000Z',
+                itens: [
+                  {
+                    id: 4,
+                    produtoId: 53,
+                    quantidadeSolicitada: 2,
+                    quantidadeSeparada: 2,
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        if (endpoint === '/orders/101/pick' && options?.method === 'POST') {
+          pickAttempt += 1;
+          if (pickAttempt === 1) {
+            return Promise.reject(
+              new Error('RN-EXP-007: Lote vencido detectado na separação FEFO'),
+            );
+          }
+          if (pickAttempt === 2) {
+            return Promise.reject(
+              new Error('RN-INV-006: Lote bloqueado em inventário'),
+            );
+          }
+          return Promise.reject(
+            new Error('RN-TRV-002: Saldo insuficiente para separação'),
+          );
+        }
+        if (endpoint === '/orders/102/verify' && options?.method === 'PATCH') {
+          return Promise.reject(
+            new Error('RN-EXP-002: Pedido já foi conferido por outro operador'),
+          );
+        }
+        return Promise.resolve({ data: [] });
+      },
+    );
+
+    await act(async () => {
+      render(<PickingPage />);
+    });
+
+    // Seleciona PED-101 e testa erros RN-EXP-007, RN-INV-006 e RN-TRV-002
+    fireEvent.click(screen.getByRole('button', { name: 'Iniciar Separação' }));
+    const pickButtons = screen.getAllByRole('button', {
+      name: 'Iniciar Separação',
+    });
+    const panelPickBtn = pickButtons[pickButtons.length - 1];
+
+    await act(async () => {
+      fireEvent.click(panelPickBtn);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/RN-EXP-007/);
+
+    await act(async () => {
+      fireEvent.click(panelPickBtn);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/RN-INV-006/);
+
+    await act(async () => {
+      fireEvent.click(panelPickBtn);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/RN-TRV-002/);
+
+    // Muda para SEPARACAO e valida preservação de campos em erro RN-EXP-002 no verify
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'SEPARACAO' }));
+    });
+    await waitFor(() => {
+      expect(screen.getByText('PED-102 (#102)')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Conferir' }));
+    const conf1Input = screen.getByLabelText(
+      'Conferente 1 (ID)',
+    ) as HTMLInputElement;
+    const conf2Input = screen.getByLabelText(
+      'Conferente 2 (ID)',
+    ) as HTMLInputElement;
+    fireEvent.change(conf1Input, { target: { value: '11' } });
+    fireEvent.change(conf2Input, { target: { value: '22' } });
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Finalizar Conferência' }),
+      );
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/RN-EXP-002/);
+    expect(conf1Input.value).toBe('11');
+    expect(conf2Input.value).toBe('22');
+
+    // Muda para EXPEDIDO e valida visualização somente leitura
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'EXPEDIDO' }));
+    });
+    await waitFor(() => {
+      expect(screen.getByText('PED-104 (#104)')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Visualizar' }));
+    expect(screen.getByText('Pedido Expedido')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Fechar / Expedir Pedido' }),
+    ).not.toBeInTheDocument();
   });
 });
