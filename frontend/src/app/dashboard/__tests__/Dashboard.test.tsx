@@ -319,7 +319,7 @@ describe('DashboardPage Component', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('1 endpoint(s) indisponível(is)');
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(1);
 
     shouldFailOtif = false;
     fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }));
@@ -375,5 +375,41 @@ describe('DashboardPage Component', () => {
     await waitFor(() => {
       expect(screen.getAllByText('9').length).toBeGreaterThanOrEqual(1);
     });
+  });
+
+  it('deve renderizar Indicadores Rapidos (progressbars), Saude do Estoque e atalhos de Atencao Operacional (T-021)', async () => {
+    (api.apiFetch as jest.Mock).mockImplementation(defaultApiFetchMock);
+
+    await act(async () => {
+      render(<DashboardPage />);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Carregando KPIs...')).not.toBeInTheDocument();
+    });
+
+    expect(screen.getByText('Indicadores Rápidos')).toBeInTheDocument();
+    expect(
+      screen.getByRole('progressbar', { name: 'Acurácia' }),
+    ).toHaveAttribute('aria-valuenow', '98');
+    expect(screen.getByRole('progressbar', { name: 'OTIF' })).toHaveAttribute(
+      'aria-valuenow',
+      '95',
+    );
+    expect(
+      screen.getByRole('progressbar', { name: 'Ocupação Global' }),
+    ).toHaveAttribute('aria-valuenow', '75');
+
+    expect(screen.getByText('Saúde do Estoque')).toBeInTheDocument();
+    expect(screen.getByText('Atenção Operacional')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: /Pedidos aguardando separação/i }),
+    ).toHaveAttribute('href', '/picking');
+    expect(
+      screen.getByRole('link', { name: /Alocar lotes recebidos/i }),
+    ).toHaveAttribute('href', '/putaway');
+    expect(
+      screen.getByRole('link', { name: /Acompanhar contagens cíclicas/i }),
+    ).toHaveAttribute('href', '/inventory');
   });
 });

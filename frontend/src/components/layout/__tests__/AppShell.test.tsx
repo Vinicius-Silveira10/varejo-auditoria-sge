@@ -134,4 +134,31 @@ describe('AppShell & Sidebar (T-014)', () => {
       expect(mockPush).toHaveBeenCalledWith('/login');
     });
   });
+
+  it('deve aplicar sidebar branca, canvas bg-subtle e topbar limpa sem botoes falsos (T-021)', () => {
+    const { container } = render(
+      <AppShell title="Dashboard">
+        <div>Conteudo</div>
+      </AppShell>,
+    );
+
+    const sidebarContainer = container.querySelector('.bg-sidebar');
+    expect(sidebarContainer).toHaveClass('border-r', 'border-border');
+
+    const activeLink = screen.getByRole('link', { name: 'Dashboard' });
+    expect(activeLink).toHaveClass(
+      'bg-sidebar-active',
+      'text-sidebar-active-ink',
+    );
+
+    const main = container.querySelector('main');
+    expect(main).toHaveClass('bg-subtle');
+
+    expect(
+      screen.queryByRole('button', { name: /notifica/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /\b(tema|escuro|dark|modo escuro)\b/i }),
+    ).not.toBeInTheDocument();
+  });
 });
