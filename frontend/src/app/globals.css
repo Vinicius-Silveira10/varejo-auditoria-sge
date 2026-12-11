@@ -9,10 +9,12 @@
   --brand: #1d4ed8;
   --brand-hover: #1e40af;
   --brand-soft: #eff6ff;
-  --sidebar-bg: #1e3a8a;
-  --sidebar-active: #1d4ed8;
-  --sidebar-text: #ffffff;
-  --sidebar-muted: #dbeafe;
+  --sidebar-bg: #ffffff;
+  --sidebar-active: #eff6ff;
+  --sidebar-active-ink: #2563eb;
+  --sidebar-hover: #f8fafc;
+  --sidebar-text: #334155;
+  --sidebar-muted: #64748b;
   --sem-info: #2563eb;
   --sem-success: #16a34a;
   --sem-warning: #d97706;
@@ -30,6 +32,8 @@
   --color-brand-soft: var(--brand-soft);
   --color-sidebar: var(--sidebar-bg);
   --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-ink: var(--sidebar-active-ink);
+  --color-sidebar-hover: var(--sidebar-hover);
   --color-sidebar-ink: var(--sidebar-text);
   --color-sidebar-muted: var(--sidebar-muted);
   --color-sem-info: var(--sem-info);

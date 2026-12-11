@@ -78,7 +78,7 @@ export function AppShell({ title, actions, children }: AppShellProps) {
           onLogout={handleLogout}
         />
 
-        <main className="flex-1 bg-page p-4 sm:p-6">
+        <main className="flex-1 bg-subtle p-4 sm:p-6">
           <div className="mx-auto w-full max-w-7xl">{children}</div>
         </main>
       </div>

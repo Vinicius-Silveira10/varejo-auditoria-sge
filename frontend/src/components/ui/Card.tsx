@@ -19,7 +19,7 @@ export function Card({
   return (
     <div
       className={[
-        'bg-page border border-border rounded-xl shadow-xs p-4 sm:p-6',
+        'bg-page border border-border rounded-2xl shadow-xs p-4 sm:p-6',
         className,
       ]
         .filter(Boolean)
