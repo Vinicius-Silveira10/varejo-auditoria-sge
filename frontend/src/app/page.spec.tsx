@@ -360,5 +360,109 @@ describe('ReceiveBatchPage (/)', () => {
       (c) => c[0] === '/batches/pending-putaway',
     ).length;
     expect(callsAfterWs).toBe(callsBeforeWs + 1);
+
+    // Eventos de outro domínio não devem disparar refresh de pendentes
+    await act(async () => {
+      socketHandlers['dashboard:update']?.({ type: 'order:picked' });
+    });
+    const callsAfterOtherEvent = (apiFetch as jest.Mock).mock.calls.filter(
+      (c) => c[0] === '/batches/pending-putaway',
+    ).length;
+    expect(callsAfterOtherEvent).toBe(callsAfterWs);
+
+    // Desconexão volta status para Offline e botão Atualizar refaz a busca
+    act(() => {
+      socketHandlers['disconnect']?.();
+    });
+    expect(screen.getByText('Offline')).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Atualizar lotes pendentes' }),
+      );
+    });
+    const callsAfterManualRefresh = (apiFetch as jest.Mock).mock.calls.filter(
+      (c) => c[0] === '/batches/pending-putaway',
+    ).length;
+    expect(callsAfterManualRefresh).toBe(callsAfterWs + 1);
+  });
+
+  it('permite upload de arquivo .xml para NF-e CONFERIDO e preserva campos do formulário em erro RN-REC-001', async () => {
+    (apiFetch as jest.Mock).mockImplementation(
+      (endpoint: string, options?: RequestInit) => {
+        if (endpoint === '/nfe/process' && options?.method === 'POST') {
+          return Promise.resolve({
+            message: 'NF-e conferida com sucesso.',
+            data: {
+              notaFiscalId: 91,
+              chaveAcesso: '35261200000000000100550010000000911000000091',
+              status: 'CONFERIDO',
+              divergencias: [],
+              lotesGerados: 3,
+            },
+          });
+        }
+        if (endpoint === '/batches' && options?.method === 'POST') {
+          return Promise.reject(
+            new Error('RN-REC-001: Divergência física acima da tolerância de 2%.'),
+          );
+        }
+        if (endpoint === '/batches/pending-putaway') {
+          return Promise.resolve({ data: [] });
+        }
+        return Promise.resolve({});
+      },
+    );
+
+    await act(async () => {
+      render(<ReceiveBatchPage />);
+    });
+
+    const xmlFile = {
+      name: 'nota-91.xml',
+      text: jest.fn().mockResolvedValue('<nfeProc>CONFERIDA</nfeProc>'),
+    };
+    const fileInput = screen.getByLabelText('Carregar arquivo .xml');
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [xmlFile] } });
+    });
+
+    expect(
+      (screen.getByLabelText('Conteúdo XML da NF-e') as HTMLTextAreaElement)
+        .value,
+    ).toBe('<nfeProc>CONFERIDA</nfeProc>');
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Processar XML' }));
+    });
+
+    expect(screen.getByText('CONFERIDO')).toBeInTheDocument();
+    expect(screen.getByText('NF-e #91')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+
+    // Submete lote com erro RN-REC-001 e garante que o formulário não foi limpo
+    fireEvent.change(screen.getByLabelText('ID do Produto'), {
+      target: { value: '7' },
+    });
+    fireEvent.change(screen.getByLabelText('Número do Lote'), {
+      target: { value: 'L-DIV-01' },
+    });
+    fireEvent.change(screen.getByLabelText('Quantidade'), {
+      target: { value: '120' },
+    });
+    fireEvent.change(screen.getByLabelText('Custo de Aquisição (R$)'), {
+      target: { value: '9.90' },
+    });
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Confirmar Recebimento' }),
+      );
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/RN-REC-001/);
+    expect(
+      (screen.getByLabelText('Número do Lote') as HTMLInputElement).value,
+    ).toBe('L-DIV-01');
   });
 });
