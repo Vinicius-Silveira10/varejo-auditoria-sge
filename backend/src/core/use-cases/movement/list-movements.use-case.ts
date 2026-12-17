@@ -5,6 +5,7 @@ import {
 
 export interface ListMovementsParams {
   tipo?: string;
+  clienteId?: number;
   page?: number;
   limit?: number;
 }
@@ -30,6 +31,7 @@ export class ListMovementsUseCase {
       const { data, total } = await this.movementRepository.findRecentPaginated(
         {
           tipo: trimmedTipo,
+          clienteId: params.clienteId,
           page: safePage,
           limit: safeLimit,
         },

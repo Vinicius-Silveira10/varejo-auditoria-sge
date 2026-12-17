@@ -1,5 +1,6 @@
 import {
   Controller,
+  Delete,
   Patch,
   Param,
   Body,
@@ -24,6 +25,8 @@ import { CloseOrderUseCase } from '../../../core/use-cases/order/close-order.use
 import { VerifyOrderUseCase } from '../../../core/use-cases/order/verify-order.use-case';
 import { CreateOrderUseCase } from '../../../core/use-cases/order/create-order.use-case';
 import { PickOrderUseCase } from '../../../core/use-cases/order/pick-order.use-case';
+import { DispatchOrderUseCase } from '../../../core/use-cases/order/dispatch-order.use-case';
+import { CancelOrderUseCase } from '../../../core/use-cases/order/cancel-order.use-case';
 import { GetOtifDashboardUseCase } from '../../../core/use-cases/order/get-otif-dashboard.use-case';
 import { ListPendingOrdersUseCase } from '../../../core/use-cases/order/list-pending-orders.use-case';
 import { VerifyOrderDto } from '../dtos/verify-order.dto';
@@ -45,6 +48,8 @@ export class OrderController {
     private readonly getOtifDashboardUseCase: GetOtifDashboardUseCase,
     private readonly listPendingOrdersUseCase: ListPendingOrdersUseCase,
     private readonly dashboardGateway: DashboardGateway,
+    private readonly dispatchOrderUseCase?: DispatchOrderUseCase,
+    private readonly cancelOrderUseCase?: CancelOrderUseCase,
   ) {}
 
   @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
@@ -184,6 +189,80 @@ export class OrderController {
       this.dashboardGateway.emitDashboardUpdate('order:closed', result);
       return {
         message: 'Pedido expedido com sucesso',
+        data: result,
+      };
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (msg.includes('RN-EXP-002')) {
+        throw new BadRequestException(msg);
+      }
+      throw error;
+    }
+  }
+
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
+  @Post(':id/dispatch')
+  @ApiOperation({
+    summary:
+      'Despacho direto em 1 passo atômico (picking + fechamento para EXPEDIDO)',
+  })
+  @ApiParam({ name: 'id', description: 'ID do Pedido de Expedição' })
+  @ApiResponse({
+    status: 201,
+    description: 'Pedido despachado e marcado como EXPEDIDO com sucesso.',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Saldo insuficiente ou pedido em status inválido.',
+  })
+  async dispatchOrder(
+    @Param('id') id: string,
+    @CurrentUser('userId') operadorId: number,
+  ) {
+    try {
+      const result = this.dispatchOrderUseCase
+        ? await this.dispatchOrderUseCase.execute(+id, operadorId)
+        : await this.pickOrderUseCase.execute(+id, operadorId, {
+            finalStatus: 'EXPEDIDO',
+          });
+      this.dashboardGateway.emitDashboardUpdate('order:closed', result);
+      return {
+        message: `Pedido #${id} despachado com sucesso. ${result.totalMovimentacoes} movimentação(ões) gerada(s).`,
+        data: result,
+      };
+    } catch (error: unknown) {
+      const msg = getErrorMessage(error);
+      if (
+        msg.includes('RN-EXP-004') ||
+        msg.includes('RN-EXP-002') ||
+        msg.includes('RN-EXP-007')
+      ) {
+        throw new BadRequestException(msg);
+      }
+      throw error;
+    }
+  }
+
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
+  @Delete(':id')
+  @ApiOperation({
+    summary: 'Cancelar e remover um pedido em status PENDENTE sem baixas',
+  })
+  @ApiParam({ name: 'id', description: 'ID do pedido' })
+  @ApiResponse({ status: 200, description: 'Pedido cancelado com sucesso.' })
+  @ApiResponse({
+    status: 400,
+    description: 'Pedido não está PENDENTE ou já possui separação/movimentação.',
+  })
+  async cancelOrder(@Param('id') id: string) {
+    if (!this.cancelOrderUseCase) {
+      throw new BadRequestException('CancelOrderUseCase não configurado.');
+    }
+    try {
+      const result = await this.cancelOrderUseCase.execute(+id);
+      this.dashboardGateway.emitDashboardUpdate('order:cancelled', result);
+      return {
+        message: `Pedido #${id} cancelado com sucesso.`,
         data: result,
       };
     } catch (error: unknown) {

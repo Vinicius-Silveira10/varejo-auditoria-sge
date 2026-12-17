@@ -4,11 +4,14 @@ import { CloseOrderUseCase } from '../../core/use-cases/order/close-order.use-ca
 import { VerifyOrderUseCase } from '../../core/use-cases/order/verify-order.use-case';
 import { CreateOrderUseCase } from '../../core/use-cases/order/create-order.use-case';
 import { PickOrderUseCase } from '../../core/use-cases/order/pick-order.use-case';
+import { DispatchOrderUseCase } from '../../core/use-cases/order/dispatch-order.use-case';
+import { CancelOrderUseCase } from '../../core/use-cases/order/cancel-order.use-case';
 import { GetOtifDashboardUseCase } from '../../core/use-cases/order/get-otif-dashboard.use-case';
 import { ListPendingOrdersUseCase } from '../../core/use-cases/order/list-pending-orders.use-case';
 import { IOrderRepository } from '../../core/interfaces/repositories/i-order.repository';
 import { IBatchRepository } from '../../core/interfaces/repositories/i-batch.repository';
 import { IProductRepository } from '../../core/interfaces/repositories/i-product.repository';
+import { IClientRepository } from '../../core/interfaces/repositories/i-client.repository';
 import { IMovementRepository } from '../../core/interfaces/repositories/i-movement.repository';
 import { IAddressRepository } from '../../core/interfaces/repositories/i-address.repository';
 import { IUnitOfWork } from '../../core/interfaces/repositories/i-unit-of-work';
@@ -41,10 +44,22 @@ import { PrismaMovementRepository } from '../database/prisma/repositories/prisma
       useFactory: (
         orderRepo: IOrderRepository,
         productRepo: IProductRepository,
+        batchRepo: IBatchRepository,
+        clientRepo: IClientRepository,
       ) => {
-        return new CreateOrderUseCase(orderRepo, productRepo);
+        return new CreateOrderUseCase(
+          orderRepo,
+          productRepo,
+          batchRepo,
+          clientRepo,
+        );
       },
-      inject: ['IOrderRepository', 'IProductRepository'],
+      inject: [
+        'IOrderRepository',
+        'IProductRepository',
+        'IBatchRepository',
+        'IClientRepository',
+      ],
     },
     {
       provide: PickOrderUseCase,
@@ -78,6 +93,24 @@ import { PrismaMovementRepository } from '../database/prisma/repositories/prisma
         return new ListPendingOrdersUseCase(orderRepo);
       },
       inject: ['IOrderRepository'],
+    },
+    {
+      provide: DispatchOrderUseCase,
+      useFactory: (pickOrderUseCase: PickOrderUseCase) => {
+        return new DispatchOrderUseCase(pickOrderUseCase);
+      },
+      inject: [PickOrderUseCase],
+    },
+    {
+      provide: CancelOrderUseCase,
+      useFactory: (
+        orderRepo: IOrderRepository,
+        movementRepo: IMovementRepository,
+        unitOfWork: IUnitOfWork,
+      ) => {
+        return new CancelOrderUseCase(orderRepo, movementRepo, unitOfWork);
+      },
+      inject: ['IOrderRepository', 'IMovementRepository', 'IUnitOfWork'],
     },
   ],
 })

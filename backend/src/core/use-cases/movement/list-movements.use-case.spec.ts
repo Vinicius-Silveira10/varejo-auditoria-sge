@@ -18,6 +18,7 @@ describe('ListMovementsUseCase (T-029)', () => {
       findAllocationByLote: jest.fn(),
       findAllocationsByLotes: jest.fn(),
       findRecentPaginated: jest.fn(),
+      countByPedido: jest.fn(),
     };
     useCase = new ListMovementsUseCase(movementRepo);
   });
@@ -56,12 +57,14 @@ describe('ListMovementsUseCase (T-029)', () => {
 
     const res = await useCase.execute({
       tipo: ' expedicao ',
+      clienteId: 1,
       page: 1,
       limit: 200,
     });
 
     expect(movementRepo.findRecentPaginated.mock.calls[0]?.[0]).toEqual({
       tipo: 'EXPEDICAO',
+      clienteId: 1,
       page: 1,
       limit: 100,
     });

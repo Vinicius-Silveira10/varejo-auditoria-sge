@@ -919,5 +919,63 @@ describe('PickOrderUseCase', () => {
       expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
       expect(typedMovRepo.create.mock.calls).toHaveLength(0);
     });
+
+    it('T-030: deve debitar exatamente item.loteId quando informado, gravar pedidoId na Movimentacao e suportar finalStatus EXPEDIDO', async () => {
+      const pedidoComLote = makePedido({
+        id: 88,
+        itens: [
+          {
+            id: 880,
+            pedidoId: 88,
+            produtoId: 10,
+            loteId: 42,
+            quantidadeSolicitada: 2.5,
+            quantidadeSeparada: 0,
+          },
+        ],
+      });
+      const loteEspecifico = makeLote({
+        id: 42,
+        numeroLote: 'L-PIG-42',
+        produtoId: 10,
+        quantidade: 12.5,
+      });
+
+      typedOrderRepo.findById.mockResolvedValue(pedidoComLote);
+      typedBatchRepo.findById.mockResolvedValue(loteEspecifico);
+      typedMovRepo.findAllocationByLote.mockResolvedValue([
+        { enderecoId: 15, quantidadeAlocada: 12.5 },
+      ]);
+      typedAddrRepo.findById.mockResolvedValue(
+        makeEndereco({ id: 15, ocupado: 12.5 }),
+      );
+      typedBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ id: 42, quantidade: 10 }),
+      );
+      typedAddrRepo.updateOcupacaoDelta.mockResolvedValue(
+        makeEndereco({ id: 15, ocupado: 10 }),
+      );
+
+      const res = await typedUseCase.execute(88, 99, {
+        finalStatus: 'EXPEDIDO',
+      });
+
+      expect(res.totalMovimentacoes).toBe(1);
+      expect(typedBatchRepo.findAvailableByProduct.mock.calls).toHaveLength(0);
+      expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toEqual([
+        [42, -2.5],
+      ]);
+      expect(typedOrderRepo.updateStatus.mock.calls).toEqual([
+        [88, 'EXPEDIDO'],
+      ]);
+      expect(typedMovRepo.create.mock.calls[0]?.[0]).toMatchObject({
+        tipo: 'EXPEDICAO',
+        loteId: 42,
+        quantidade: 2.5,
+        pedidoId: 88,
+        enderecoOrigemId: 15,
+        usuarioId: 99,
+      });
+    });
   });
 });

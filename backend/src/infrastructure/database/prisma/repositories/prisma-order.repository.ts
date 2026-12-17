@@ -17,7 +17,12 @@ import { toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 export class PrismaOrderRepository implements IOrderRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  private mapItemToDomain(raw: PrismaItemPedido): ItemPedido {
+  private mapItemToDomain(
+    raw: PrismaItemPedido & {
+      produto?: { id: number; sku: string; descricao: string };
+      lote?: { id: number; numeroLote: string; validade: Date | null } | null;
+    },
+  ): ItemPedido {
     return {
       ...raw,
       quantidadeSolicitada: toKgNumber(raw.quantidadeSolicitada),
@@ -26,7 +31,24 @@ export class PrismaOrderRepository implements IOrderRepository {
   }
 
   private mapOrderWithItems(
-    raw: PrismaPedidoExpedicao & { itens?: PrismaItemPedido[] },
+    raw: PrismaPedidoExpedicao & {
+      cliente?: {
+        id: number;
+        nome: string;
+        documento: string | null;
+        cidade: string | null;
+      } | null;
+      itens?: Array<
+        PrismaItemPedido & {
+          produto?: { id: number; sku: string; descricao: string };
+          lote?: {
+            id: number;
+            numeroLote: string;
+            validade: Date | null;
+          } | null;
+        }
+      >;
+    },
   ): PedidoExpedicaoWithItems {
     return {
       ...raw,
@@ -124,7 +146,34 @@ export class PrismaOrderRepository implements IOrderRepository {
     const [data, total] = await this.prisma.$transaction([
       this.prisma.pedidoExpedicao.findMany({
         where: { status: status as StatusPedido },
-        include: { itens: true },
+        include: {
+          cliente: {
+            select: {
+              id: true,
+              nome: true,
+              documento: true,
+              cidade: true,
+            },
+          },
+          itens: {
+            include: {
+              produto: {
+                select: {
+                  id: true,
+                  sku: true,
+                  descricao: true,
+                },
+              },
+              lote: {
+                select: {
+                  id: true,
+                  numeroLote: true,
+                  validade: true,
+                },
+              },
+            },
+          },
+        },
         orderBy: { criadoEm: 'desc' },
         skip,
         take: safeLimit,
@@ -154,6 +203,15 @@ export class PrismaOrderRepository implements IOrderRepository {
       where: {
         status: { in: ['PENDENTE', 'SEPARACAO'] },
       },
+    });
+  }
+
+  async deletePendingOrder(id: number): Promise<void> {
+    await this.prisma.itemPedido.deleteMany({
+      where: { pedidoId: id },
+    });
+    await this.prisma.pedidoExpedicao.delete({
+      where: { id },
     });
   }
 }

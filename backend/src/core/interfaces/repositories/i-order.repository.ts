@@ -5,6 +5,16 @@ export interface ItemPedido {
   loteId?: number | null;
   quantidadeSolicitada: number;
   quantidadeSeparada: number;
+  produto?: {
+    id: number;
+    sku: string;
+    descricao: string;
+  };
+  lote?: {
+    id: number;
+    numeroLote: string;
+    validade: Date | null;
+  } | null;
 }
 
 export interface PedidoExpedicao {
@@ -14,6 +24,12 @@ export interface PedidoExpedicao {
   valorTotal: number;
   clienteId?: number | null;
   destino?: string | null;
+  cliente?: {
+    id: number;
+    nome: string;
+    documento: string | null;
+    cidade: string | null;
+  } | null;
   conferente1Id: number | null;
   conferente2Id: number | null;
   criadoEm: Date;
@@ -64,4 +80,6 @@ export interface IOrderRepository {
   ): Promise<void>;
 
   countPendingPicking(): Promise<number>;
+
+  deletePendingOrder?(id: number): Promise<void>;
 }

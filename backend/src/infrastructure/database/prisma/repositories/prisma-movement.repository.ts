@@ -268,6 +268,9 @@ export class PrismaMovementRepository implements IMovementRepository {
 
     const where: Prisma.MovimentacaoWhereInput = {
       ...(trimmedTipo ? { tipo: trimmedTipo } : {}),
+      ...(filter.clienteId !== undefined
+        ? { pedido: { is: { clienteId: filter.clienteId } } }
+        : {}),
     };
 
     const [items, total] = await this.prisma.$transaction([
@@ -319,5 +322,11 @@ export class PrismaMovementRepository implements IMovementRepository {
       }),
       total,
     };
+  }
+
+  async countByPedido(pedidoId: number): Promise<number> {
+    return this.prisma.movimentacao.count({
+      where: { pedidoId },
+    });
   }
 }

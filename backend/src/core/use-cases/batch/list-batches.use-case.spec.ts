@@ -35,6 +35,7 @@ describe('ListBatchesUseCase (T-029)', () => {
       findAllocationByLote: jest.fn(),
       findAllocationsByLotes: jest.fn(),
       findRecentPaginated: jest.fn(),
+      countByPedido: jest.fn(),
     };
     useCase = new ListBatchesUseCase(batchRepo, movementRepo);
   });

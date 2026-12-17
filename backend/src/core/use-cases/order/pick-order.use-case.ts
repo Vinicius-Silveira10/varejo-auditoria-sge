@@ -39,6 +39,10 @@ interface PickSource {
   enderecoOrigemId: number | null;
 }
 
+export interface PickOrderOptions {
+  finalStatus?: 'SEPARACAO' | 'EXPEDIDO';
+}
+
 export class PickOrderUseCase {
   constructor(
     private readonly orderRepository: IOrderRepository,
@@ -48,7 +52,12 @@ export class PickOrderUseCase {
     private readonly addressRepository: IAddressRepository,
   ) {}
 
-  async execute(pedidoId: number, operadorId: number): Promise<PickingResult> {
+  async execute(
+    pedidoId: number,
+    operadorId: number,
+    options?: PickOrderOptions,
+  ): Promise<PickingResult> {
+    const finalStatus = options?.finalStatus ?? 'SEPARACAO';
     const pedido = await this.orderRepository.findById(pedidoId);
 
     if (!pedido) {
@@ -66,16 +75,48 @@ export class PickOrderUseCase {
     const pickSources: PickSource[] = [];
     let totalMovimentacoes = 0;
 
-    for (const item of pedido.itens) {
-      const lotes = await this.batchRepository.findAvailableByProduct(item.produtoId);
+    const produtoEsperadoPorLote = new Map<number, number>();
 
-      // RN-EXP-001: FEFO — lotes COM validade (mais próximos) primeiro, sem validade por último
-      const lotesOrdenados = lotes.sort((a, b) => {
-        if (!a.validade && !b.validade) return 0;
-        if (!a.validade) return 1;
-        if (!b.validade) return -1;
-        return a.validade.getTime() - b.validade.getTime();
-      });
+    for (const item of pedido.itens) {
+      let lotesOrdenados;
+
+      if (item.loteId !== undefined && item.loteId !== null) {
+        const loteEspecifico = await this.batchRepository.findById(item.loteId);
+        if (!loteEspecifico) {
+          throw new NotFoundException(
+            `Lote com ID ${item.loteId} não encontrado.`,
+          );
+        }
+        if (loteEspecifico.produtoId !== item.produtoId) {
+          throw new DomainException(
+            `Lote "${loteEspecifico.numeroLote}" (ID ${loteEspecifico.id}) não pertence ao produto ID ${item.produtoId}.`,
+          );
+        }
+        if (loteEspecifico.ativo === false) {
+          throw new DomainException(
+            `Lote "${loteEspecifico.numeroLote}" (ID ${loteEspecifico.id}) está inativo. Expedição bloqueada.`,
+          );
+        }
+        if (loteEspecifico.emInventario) {
+          throw new DomainException(
+            `RN-INV-006: Lote "${loteEspecifico.numeroLote}" (ID ${loteEspecifico.id}) bloqueado para contagem de inventário.`,
+          );
+        }
+        produtoEsperadoPorLote.set(loteEspecifico.id, item.produtoId);
+        lotesOrdenados = [loteEspecifico];
+      } else {
+        const lotes = await this.batchRepository.findAvailableByProduct(
+          item.produtoId,
+        );
+
+        // RN-EXP-001: FEFO — lotes COM validade (mais próximos) primeiro, sem validade por último
+        lotesOrdenados = lotes.sort((a, b) => {
+          if (!a.validade && !b.validade) return 0;
+          if (!a.validade) return 1;
+          if (!b.validade) return -1;
+          return a.validade.getTime() - b.validade.getTime();
+        });
+      }
 
       let quantidadeRestante = roundKg(
         item.quantidadeSolicitada - item.quantidadeSeparada,
@@ -259,6 +300,15 @@ export class PickOrderUseCase {
         if (!loteAtual) {
           throw new NotFoundException(`Lote com ID ${loteId} não encontrado.`);
         }
+        const produtoEsperado = produtoEsperadoPorLote.get(loteId);
+        if (
+          produtoEsperado !== undefined &&
+          loteAtual.produtoId !== produtoEsperado
+        ) {
+          throw new DomainException(
+            `Lote "${loteAtual.numeroLote}" (ID ${loteAtual.id}) não pertence ao produto ID ${produtoEsperado}.`,
+          );
+        }
         if (loteAtual.ativo === false) {
           throw new DomainException(
             `Lote "${loteAtual.numeroLote}" (ID ${loteAtual.id}) está inativo. Expedição bloqueada.`,
@@ -400,7 +450,7 @@ export class PickOrderUseCase {
         );
       }
 
-      await ctx.orderRepository.updateStatus(pedidoId, 'SEPARACAO');
+      await ctx.orderRepository.updateStatus(pedidoId, finalStatus);
 
       // 8. Registrar movimentações de EXPEDICAO por último (adquire lock de ChainPointer)
       for (const source of pickSources) {
@@ -411,6 +461,7 @@ export class PickOrderUseCase {
           motivo: `Picking do Pedido #${pedidoId}`,
           enderecoOrigemId: source.enderecoOrigemId, // null para cross-docking
           enderecoDestinoId: null,
+          pedidoId,
           usuarioId: operadorId,
         });
 

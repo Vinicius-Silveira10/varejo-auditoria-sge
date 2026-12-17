@@ -46,6 +46,7 @@ export class MovementController {
     summary: 'Listar movimentações recentes ordenadas por data decrescente',
   })
   @ApiQuery({ name: 'tipo', required: false })
+  @ApiQuery({ name: 'clienteId', required: false })
   @ApiQuery({ name: 'page', required: false })
   @ApiQuery({ name: 'limit', required: false })
   @ApiResponse({
@@ -54,14 +55,22 @@ export class MovementController {
   })
   async listMovements(
     @Query('tipo') tipo?: string,
+    @Query('clienteId') clienteId?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
+    const parsedClienteId = clienteId ? parseInt(clienteId, 10) : undefined;
     const parsedPage = page ? parseInt(page, 10) : 1;
     const parsedLimit = limit ? parseInt(limit, 10) : 20;
 
     return this.listMovementsUseCase.execute({
       tipo,
+      clienteId:
+        parsedClienteId !== undefined &&
+        !Number.isNaN(parsedClienteId) &&
+        parsedClienteId > 0
+          ? parsedClienteId
+          : undefined,
       page: Number.isNaN(parsedPage) ? 1 : parsedPage,
       limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
     });

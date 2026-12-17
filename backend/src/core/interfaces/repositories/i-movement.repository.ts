@@ -53,6 +53,7 @@ export interface RecentMovementItem extends Movimentacao {
 
 export interface ListMovementsFilter {
   tipo?: string;
+  clienteId?: number;
   page: number;
   limit: number;
 }
@@ -83,4 +84,5 @@ export interface IMovementRepository {
   findRecentPaginated?(
     filter: ListMovementsFilter,
   ): Promise<{ data: RecentMovementItem[]; total: number }>;
+  countByPedido?(pedidoId: number): Promise<number>;
 }
