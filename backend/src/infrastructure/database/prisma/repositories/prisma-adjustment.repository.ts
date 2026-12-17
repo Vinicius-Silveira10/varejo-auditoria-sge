@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { AjusteEstoque as PrismaAjusteEstoque } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   IAdjustmentRepository,
@@ -7,6 +8,7 @@ import {
 } from '../../../../core/interfaces/repositories/i-adjustment.repository';
 import { StatusAprovacao } from '@prisma/client';
 import { calcularNivelAprovacaoExigido } from '../../../../core/domain/adjustment/adjustment.rules';
+import { toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 
 @Injectable()
 export class PrismaAdjustmentRepository implements IAdjustmentRepository {
@@ -18,10 +20,10 @@ export class PrismaAdjustmentRepository implements IAdjustmentRepository {
     const ajuste = await this.prisma.ajusteEstoque.create({
       data: {
         loteId: data.loteId,
-        quantidadeDelta: data.quantidadeDelta,
+        quantidadeDelta: toKgDecimal(data.quantidadeDelta),
         motivo: data.motivo,
         valorDelta: data.valorDelta,
-        saldoTeorico: data.saldoTeorico,
+        saldoTeorico: toKgDecimal(data.saldoTeorico),
         statusAprovacao: data.statusAprovacao as StatusAprovacao,
         solicitanteId: data.solicitanteId,
         aprovadorId: data.aprovadorId,
@@ -84,8 +86,9 @@ export class PrismaAdjustmentRepository implements IAdjustmentRepository {
     });
 
     return ajustes.map((ajuste) => {
+      const domain = this.mapToDomain(ajuste);
       return {
-        ...this.mapToDomain(ajuste),
+        ...domain,
         lote: {
           numeroLote: ajuste.lote.numeroLote,
           produto: {
@@ -93,25 +96,23 @@ export class PrismaAdjustmentRepository implements IAdjustmentRepository {
             descricao: ajuste.lote.produto.descricao,
           },
         },
-        // RN-AJU-004: usa valorDelta E saldoTeorico JÁ persistidos (congelados no momento da solicitação)
-        // garantindo consistência completa com o enforcement em approve-adjustment.use-case.ts
         nivelAprovacaoExigido: calcularNivelAprovacaoExigido(
-          ajuste.quantidadeDelta,
-          ajuste.valorDelta,
-          ajuste.saldoTeorico,
+          domain.quantidadeDelta,
+          domain.valorDelta,
+          domain.saldoTeorico,
         ),
       };
     });
   }
 
-  private mapToDomain(prismaAjuste: any): AjusteEstoque {
+  private mapToDomain(prismaAjuste: PrismaAjusteEstoque): AjusteEstoque {
     return {
       id: prismaAjuste.id,
       loteId: prismaAjuste.loteId,
-      quantidadeDelta: prismaAjuste.quantidadeDelta,
+      quantidadeDelta: toKgNumber(prismaAjuste.quantidadeDelta),
       motivo: prismaAjuste.motivo,
       valorDelta: prismaAjuste.valorDelta,
-      saldoTeorico: prismaAjuste.saldoTeorico,
+      saldoTeorico: toKgNumber(prismaAjuste.saldoTeorico),
       statusAprovacao: prismaAjuste.statusAprovacao,
       solicitanteId: prismaAjuste.solicitanteId,
       aprovadorId: prismaAjuste.aprovadorId ?? undefined,

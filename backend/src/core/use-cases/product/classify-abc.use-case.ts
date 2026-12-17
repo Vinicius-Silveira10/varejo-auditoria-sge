@@ -1,6 +1,8 @@
-import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
+import {
+  IProductRepository,
+  Produto,
+} from '../../interfaces/repositories/i-product.repository';
 import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
-import { Produto } from '@prisma/client';
 
 export interface ClassifyAbcDto {
   dias?: number;

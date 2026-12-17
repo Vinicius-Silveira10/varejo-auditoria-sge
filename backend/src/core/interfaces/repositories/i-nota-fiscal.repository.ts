@@ -1,4 +1,26 @@
-import { NotaFiscal, ItemNfe } from '@prisma/client';
+export interface ItemNfe {
+  id: number;
+  notaFiscalId: number;
+  produtoSku: string;
+  descricaoNfe: string;
+  quantidade: number;
+  valorUnitario: number;
+  valorTotal: number;
+}
+
+export interface NotaFiscal {
+  id: number;
+  chaveAcesso: string;
+  numero: string;
+  serie: string;
+  cnpjEmitente: string;
+  dataEmissao: Date;
+  valorTotal: number;
+  xmlOriginal: string;
+  status: string;
+  divergencias: string | null;
+  criadoEm: Date;
+}
 
 export interface CreateNotaFiscalData {
   chaveAcesso: string;

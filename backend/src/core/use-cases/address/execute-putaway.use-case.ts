@@ -1,12 +1,16 @@
-import type { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
+import type {
+  IBatchRepository,
+  Lote,
+} from '../../interfaces/repositories/i-batch.repository';
 import type { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
 import type { IProductRepository } from '../../interfaces/repositories/i-product.repository';
+import type { Movimentacao } from '../../interfaces/repositories/i-movement.repository';
 import type { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import {
   DomainException,
   NotFoundException,
 } from '../../exceptions/domain.exception';
-import { Lote, Movimentacao } from '@prisma/client';
+import { roundKg } from '../../domain/utils/quantity.util';
 import { Injectable } from '@nestjs/common';
 
 export interface ExecutePutawayRequest {
@@ -39,7 +43,7 @@ function calcularPendenteAdr001(
     )
     .reduce((sum, m) => sum + m.quantidade, 0);
 
-  return quantidadeLote - sumArmazenagem + sumExpedicaoDeEndereco;
+  return roundKg(quantidadeLote - sumArmazenagem + sumExpedicaoDeEndereco);
 }
 
 @Injectable()
@@ -106,7 +110,7 @@ export class ExecutePutawayUseCase {
       );
     }
 
-    if (endereco.ocupado + request.quantidade > endereco.capacidade) {
+    if (roundKg(endereco.ocupado + request.quantidade) > endereco.capacidade) {
       throw new DomainException(
         `RN-ARM-001: Capacidade excedida. Endereço suporta ${endereco.capacidade}, ocupação atual: ${endereco.ocupado}, tentativa: +${request.quantidade}.`,
       );
@@ -178,7 +182,7 @@ export class ExecutePutawayUseCase {
       }
 
       if (
-        enderecoAtual.ocupado + request.quantidade >
+        roundKg(enderecoAtual.ocupado + request.quantidade) >
         enderecoAtual.capacidade
       ) {
         throw new DomainException(

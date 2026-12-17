@@ -3,17 +3,42 @@ import { PrismaService } from '../prisma.service';
 import {
   INotaFiscalRepository,
   CreateNotaFiscalData,
+  NotaFiscal,
+  ItemNfe,
 } from '../../../../core/interfaces/repositories/i-nota-fiscal.repository';
-import { NotaFiscal, ItemNfe, StatusNfe } from '@prisma/client';
+import { StatusNfe } from '@prisma/client';
+import type {
+  ItemNfe as PrismaItemNfe,
+  NotaFiscal as PrismaNotaFiscal,
+} from '@prisma/client';
+import { toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 
 @Injectable()
 export class PrismaNotaFiscalRepository implements INotaFiscalRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  private mapItemToDomain(raw: PrismaItemNfe): ItemNfe {
+    return {
+      ...raw,
+      quantidade: toKgNumber(raw.quantidade),
+    };
+  }
+
+  private mapWithItems(
+    raw: PrismaNotaFiscal & { itensNfe?: PrismaItemNfe[] },
+  ): NotaFiscal & { itensNfe: ItemNfe[] } {
+    return {
+      ...raw,
+      itensNfe: Array.isArray(raw.itensNfe)
+        ? raw.itensNfe.map((item) => this.mapItemToDomain(item))
+        : [],
+    };
+  }
+
   async create(
     data: CreateNotaFiscalData,
   ): Promise<NotaFiscal & { itensNfe: ItemNfe[] }> {
-    return this.prisma.notaFiscal.create({
+    const created = await this.prisma.notaFiscal.create({
       data: {
         chaveAcesso: data.chaveAcesso,
         numero: data.numero,
@@ -25,13 +50,17 @@ export class PrismaNotaFiscalRepository implements INotaFiscalRepository {
         status: data.status as StatusNfe,
         divergencias: data.divergencias,
         itensNfe: {
-          create: data.itensNfe,
+          create: data.itensNfe.map((item) => ({
+            ...item,
+            quantidade: toKgDecimal(item.quantidade),
+          })),
         },
       },
       include: {
         itensNfe: true,
       },
     });
+    return this.mapWithItems(created);
   }
 
   async findByChaveAcesso(chaveAcesso: string): Promise<NotaFiscal | null> {
@@ -54,12 +83,13 @@ export class PrismaNotaFiscalRepository implements INotaFiscalRepository {
   async findById(
     id: number,
   ): Promise<(NotaFiscal & { itensNfe: ItemNfe[] }) | null> {
-    return this.prisma.notaFiscal.findUnique({
+    const found = await this.prisma.notaFiscal.findUnique({
       where: { id },
       include: {
         itensNfe: true,
       },
     });
+    return found ? this.mapWithItems(found) : null;
   }
 
   async findDivergent(): Promise<NotaFiscal[]> {

@@ -5,6 +5,7 @@ import { IProductRepository } from '../../interfaces/repositories/i-product.repo
 import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { DomainException, NotFoundException, ConflictException } from '../../exceptions/domain.exception';
 import { calcularNivelAprovacaoExigido } from '../../domain/adjustment/adjustment.rules';
+import { roundKg } from '../../domain/utils/quantity.util';
 
 export interface ApproveAdjustmentDto {
   ajusteId: number;
@@ -142,7 +143,9 @@ export class ApproveAdjustmentUseCase {
       }
 
       // (d) Validar RN-TRV-002 sob lock (proibir saldo negativo)
-      const novoSaldo = loteAtual.quantidade + ajusteAtual.quantidadeDelta;
+      const novoSaldo = roundKg(
+        loteAtual.quantidade + ajusteAtual.quantidadeDelta,
+      );
       if (novoSaldo < 0) {
         throw new DomainException(
           'RN-TRV-002: Saldo insuficiente no lote. O ajuste resultaria em saldo negativo.',

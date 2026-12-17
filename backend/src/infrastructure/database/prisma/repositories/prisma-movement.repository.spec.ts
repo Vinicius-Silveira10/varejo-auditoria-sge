@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { PrismaMovementRepository } from './prisma-movement.repository';
 import { PrismaService } from '../prisma.service';
 import { HashService } from '../../../security/hash.service';
@@ -87,11 +88,71 @@ describe('PrismaMovementRepository', () => {
     expect(prismaService.movimentacao.create).toHaveBeenCalledWith({
       data: {
         ...movRequest,
+        quantidade: new Prisma.Decimal(10),
+        pedidoId: null,
         hash: 'novoHash',
         previousHash: 'hashAnterior',
       },
     });
     expect(result).toEqual(mockResult);
+  });
+
+  it('deve omitir pedidoId do payload de hash quando nulo/ausente e incluir quando informado (compatibilidade SHA-256)', async () => {
+    const semPedido = {
+      tipo: 'ENTRADA',
+      loteId: 1,
+      quantidade: 12.5,
+      motivo: 'Recebimento pigmento',
+      enderecoOrigemId: null,
+      enderecoDestinoId: 3,
+      usuarioId: 1,
+    };
+    hashService.generateHash.mockReturnValueOnce('hashSemPedido');
+    (prismaService.movimentacao.create as jest.Mock).mockResolvedValueOnce({
+      id: 101,
+      criadoEm: new Date(),
+      hash: 'hashSemPedido',
+      previousHash: 'hashAnterior',
+      ...semPedido,
+      quantidade: new Prisma.Decimal('12.5'),
+      pedidoId: null,
+    });
+
+    const resSemPedido = await repository.create(semPedido);
+    const payloadSemPedido = hashService.generateHash.mock.calls[0][0] as Record<
+      string,
+      unknown
+    >;
+    expect('pedidoId' in payloadSemPedido).toBe(false);
+    expect(payloadSemPedido.quantidade).toBe(12.5);
+    expect('pedidoId' in resSemPedido).toBe(false);
+    expect(resSemPedido.quantidade).toBe(12.5);
+
+    const comPedido = {
+      ...semPedido,
+      tipo: 'EXPEDICAO',
+      quantidade: 1.375,
+      pedidoId: 42,
+    };
+    hashService.generateHash.mockReturnValueOnce('hashComPedido');
+    (prismaService.movimentacao.create as jest.Mock).mockResolvedValueOnce({
+      id: 102,
+      criadoEm: new Date(),
+      hash: 'hashComPedido',
+      previousHash: 'hashAnterior',
+      ...comPedido,
+      quantidade: new Prisma.Decimal('1.375'),
+    });
+
+    const resComPedido = await repository.create(comPedido);
+    const payloadComPedido = hashService.generateHash.mock.calls[1][0] as Record<
+      string,
+      unknown
+    >;
+    expect(payloadComPedido.pedidoId).toBe(42);
+    expect(payloadComPedido.quantidade).toBe(1.375);
+    expect(resComPedido.pedidoId).toBe(42);
+    expect(resComPedido.quantidade).toBe(1.375);
   });
 
   it('deve buscar histórico de movimentacoes por lote', async () => {

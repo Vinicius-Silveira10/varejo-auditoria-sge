@@ -1,5 +1,8 @@
-import { INotaFiscalRepository } from '../../interfaces/repositories/i-nota-fiscal.repository';
-import { NotaFiscal, ItemNfe } from '@prisma/client';
+import {
+  INotaFiscalRepository,
+  ItemNfe,
+  NotaFiscal,
+} from '../../interfaces/repositories/i-nota-fiscal.repository';
 import { NotFoundException } from '../../exceptions/domain.exception';
 
 export class GetNotaFiscalDetailsUseCase {

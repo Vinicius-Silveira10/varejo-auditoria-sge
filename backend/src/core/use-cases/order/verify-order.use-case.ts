@@ -1,6 +1,8 @@
-import { IOrderRepository } from '../../interfaces/repositories/i-order.repository';
+import {
+  IOrderRepository,
+  PedidoExpedicao,
+} from '../../interfaces/repositories/i-order.repository';
 import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
-import { PedidoExpedicao } from '@prisma/client';
 import {
   DomainException,
   NotFoundException,

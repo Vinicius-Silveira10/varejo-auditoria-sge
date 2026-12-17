@@ -1,10 +1,12 @@
 import {
   IsInt,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsPositive,
   IsString,
   IsIn,
+  Min,
 } from 'class-validator';
 
 export class RegisterMovementDto {
@@ -17,8 +19,8 @@ export class RegisterMovementDto {
   @IsPositive()
   loteId: number;
 
-  @IsInt()
-  @IsPositive()
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
   quantidade: number;
 
   @IsString()
@@ -33,4 +35,8 @@ export class RegisterMovementDto {
   @IsOptional()
   enderecoDestinoId?: number;
 
+  @IsInt()
+  @IsPositive()
+  @IsOptional()
+  pedidoId?: number;
 }

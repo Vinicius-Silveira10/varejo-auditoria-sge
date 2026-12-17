@@ -1,5 +1,7 @@
-import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
-import { Produto } from '@prisma/client';
+import {
+  IProductRepository,
+  Produto,
+} from '../../interfaces/repositories/i-product.repository';
 import { ConflictException } from '../../exceptions/domain.exception';
 
 export type RegisterProductRequest = Omit<

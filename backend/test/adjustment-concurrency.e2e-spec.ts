@@ -209,13 +209,13 @@ describe('Adjustment Concurrency (e2e)', () => {
     expect(statuses).toEqual([201, 409]);
 
     const loteAtualizado = await prisma.lote.findUnique({ where: { id: loteId } });
-    expect(loteAtualizado!.quantidade).toBe(101);
+    expect(Number(loteAtualizado!.quantidade)).toBe(101);
   });
 
   it('deve lidar com aprovação e rejeição simultâneas para o mesmo ajuste garantindo que o delta seja aplicado no máximo uma vez', async () => {
     // Para este teste, o lote deve ter quantidade inicial de 101 (resultado do teste anterior)
     const loteAntes = await prisma.lote.findUnique({ where: { id: loteId } });
-    const saldoInicial = loteAntes!.quantidade;
+    const saldoInicial = Number(loteAntes!.quantidade);
 
     const ajuste = await prisma.ajusteEstoque.create({
       data: {
@@ -260,9 +260,9 @@ describe('Adjustment Concurrency (e2e)', () => {
     // ou seja, ambas terem sucesso não esperado).
     
     if (resApprove.status === 201) {
-      expect(loteAtualizado!.quantidade).toBe(saldoInicial + 1);
+      expect(Number(loteAtualizado!.quantidade)).toBe(saldoInicial + 1);
     } else {
-      expect(loteAtualizado!.quantidade).toBe(saldoInicial);
+      expect(Number(loteAtualizado!.quantidade)).toBe(saldoInicial);
     }
   });
 

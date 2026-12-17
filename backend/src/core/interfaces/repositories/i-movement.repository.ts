@@ -1,4 +1,17 @@
-import { Movimentacao } from '@prisma/client';
+export interface Movimentacao {
+  id: number;
+  tipo: string;
+  loteId: number;
+  quantidade: number;
+  motivo: string | null;
+  enderecoOrigemId: number | null;
+  enderecoDestinoId: number | null;
+  pedidoId?: number | null;
+  usuarioId: number;
+  criadoEm: Date;
+  hash: string;
+  previousHash: string | null;
+}
 
 /**
  * Representa a alocação física de um lote em um endereço específico.
@@ -14,7 +27,7 @@ export interface LoteAddressAllocation {
 export interface IMovementRepository {
   create(
     data: Omit<Movimentacao, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
-    tx?: any
+    tx?: any,
   ): Promise<Movimentacao>;
   findByLote(loteId: number): Promise<Movimentacao[]>;
   findAllOrdered(): Promise<Movimentacao[]>;

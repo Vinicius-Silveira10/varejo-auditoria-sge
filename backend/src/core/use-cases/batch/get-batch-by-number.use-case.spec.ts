@@ -1,6 +1,8 @@
 import { GetBatchByNumberUseCase } from './get-batch-by-number.use-case';
-import { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
-import { Lote } from '@prisma/client';
+import {
+  IBatchRepository,
+  Lote,
+} from '../../interfaces/repositories/i-batch.repository';
 
 describe('GetBatchByNumberUseCase', () => {
   let useCase: GetBatchByNumberUseCase;

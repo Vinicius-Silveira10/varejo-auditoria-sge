@@ -1,4 +1,24 @@
-import { PedidoExpedicao, ItemPedido } from '@prisma/client';
+export interface ItemPedido {
+  id: number;
+  pedidoId: number;
+  produtoId: number;
+  loteId?: number | null;
+  quantidadeSolicitada: number;
+  quantidadeSeparada: number;
+}
+
+export interface PedidoExpedicao {
+  id: number;
+  codigoPedido: string;
+  status: string;
+  valorTotal: number;
+  clienteId?: number | null;
+  destino?: string | null;
+  conferente1Id: number | null;
+  conferente2Id: number | null;
+  criadoEm: Date;
+  atualizadoEm: Date;
+}
 
 // Representação de um Pedido completo com seus itens
 export type PedidoExpedicaoWithItems = PedidoExpedicao & {
@@ -9,8 +29,11 @@ export interface IOrderRepository {
   create(data: {
     codigoPedido: string;
     valorTotal?: number;
+    clienteId?: number | null;
+    destino?: string | null;
     itens: Array<{
       produtoId: number;
+      loteId?: number | null;
       quantidadeSolicitada: number;
     }>;
   }): Promise<PedidoExpedicaoWithItems>;

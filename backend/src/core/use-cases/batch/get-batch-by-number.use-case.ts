@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
-import { Lote } from '@prisma/client';
+import type {
+  IBatchRepository,
+  Lote,
+} from '../../interfaces/repositories/i-batch.repository';
 
 @Injectable()
 export class GetBatchByNumberUseCase {

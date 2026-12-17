@@ -674,5 +674,66 @@ describe('ApproveAdjustmentUseCase', () => {
       expect(mockAdjRepo.updateStatus.mock.calls).toHaveLength(0);
       expect(mockMovementRepo.create.mock.calls).toHaveLength(0);
     });
+
+    it('(f) T-027: deve aprovar ajuste decimal (-0.25 kg sobre 1.375 kg) e bloquear RN-TRV-002 quando delta negativo excede saldo decimal', async () => {
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({
+          quantidadeDelta: -0.25,
+          saldoTeorico: 1.375,
+          valorDelta: -25,
+        }),
+      );
+      mockBatchRepo.findById.mockResolvedValue(
+        makeLote({ quantidade: 1.375 }),
+      );
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+      mockBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 1.125 }),
+      );
+      mockAdjRepo.updateStatus.mockResolvedValue(
+        makeAjuste({
+          quantidadeDelta: -0.25,
+          statusAprovacao: 'APROVADO',
+          aprovadorId: 9,
+        }),
+      );
+      mockMovementRepo.create.mockResolvedValue({ id: 50 } as never);
+
+      await useCase.execute({
+        ajusteId: 1,
+        aprovadorId: 9,
+        aprovadorRole: 'ADMIN',
+        aprovado: true,
+      });
+
+      expect(mockBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(
+        10,
+        -0.25,
+      );
+
+      // Agora testar bloqueio RN-TRV-002: saldo 1.375 kg e ajuste -1.376 kg
+      jest.clearAllMocks();
+      mockAdjRepo.findById.mockResolvedValue(
+        makeAjuste({
+          quantidadeDelta: -1.376,
+          saldoTeorico: 1.375,
+          valorDelta: -137.6,
+        }),
+      );
+      mockBatchRepo.findById.mockResolvedValue(
+        makeLote({ quantidade: 1.375 }),
+      );
+      mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+      await expect(
+        useCase.execute({
+          ajusteId: 1,
+          aprovadorId: 9,
+          aprovadorRole: 'ADMIN',
+          aprovado: true,
+        }),
+      ).rejects.toThrow(/RN-TRV-002/);
+      expect(mockBatchRepo.updateQuantidadeDelta).not.toHaveBeenCalled();
+    });
   });
 });

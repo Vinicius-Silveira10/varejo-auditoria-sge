@@ -1,10 +1,13 @@
 import { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
-import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
+import {
+  IMovementRepository,
+  Movimentacao,
+} from '../../interfaces/repositories/i-movement.repository';
 import { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
 import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
 import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
-import { Movimentacao } from '@prisma/client';
 import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
+import { roundKg } from '../../domain/utils/quantity.util';
 
 export class RegisterMovementUseCase {
   constructor(
@@ -82,7 +85,7 @@ export class RegisterMovementUseCase {
       );
     }
 
-    if (lotePreCheck.quantidade + deltaLote < 0) {
+    if (roundKg(lotePreCheck.quantidade + deltaLote) < 0) {
       throw new DomainException(
         'RN-TRV-002: Saldo insuficiente para a movimentação.',
       );
@@ -127,7 +130,8 @@ export class RegisterMovementUseCase {
       }
       if (
         afetaOcupacao &&
-        destinoPreCheck.ocupado + data.quantidade > destinoPreCheck.capacidade
+        roundKg(destinoPreCheck.ocupado + data.quantidade) >
+          destinoPreCheck.capacidade
       ) {
         throw new DomainException(
           `RN-ARM-001: Capacidade excedida. Endereço ${destinoPreCheck.codigo} suporta ${destinoPreCheck.capacidade}, ocupação atual: ${destinoPreCheck.ocupado}, tentativa: +${data.quantidade}.`,
@@ -184,7 +188,7 @@ export class RegisterMovementUseCase {
         );
       }
 
-      if (loteAtual.quantidade + deltaLote < 0) {
+      if (roundKg(loteAtual.quantidade + deltaLote) < 0) {
         throw new DomainException(
           'RN-TRV-002: Saldo insuficiente para a movimentação.',
         );
@@ -229,7 +233,10 @@ export class RegisterMovementUseCase {
             'RN-INV-006: Endereço de origem bloqueado para contagem de inventário. Movimentações de saída suspensas neste endereço.',
           );
         }
-        if (afetaOcupacao && origemAtual.ocupado - data.quantidade < 0) {
+        if (
+          afetaOcupacao &&
+          roundKg(origemAtual.ocupado - data.quantidade) < 0
+        ) {
           throw new DomainException(
             `RN-ARM-001: Ocupação insuficiente no endereço de origem ${origemAtual.codigo}. Ocupação atual: ${origemAtual.ocupado}, tentativa: -${data.quantidade}.`,
           );
@@ -256,7 +263,8 @@ export class RegisterMovementUseCase {
         }
         if (
           afetaOcupacao &&
-          destinoAtual.ocupado + data.quantidade > destinoAtual.capacidade
+          roundKg(destinoAtual.ocupado + data.quantidade) >
+            destinoAtual.capacidade
         ) {
           throw new DomainException(
             `RN-ARM-001: Capacidade excedida. Endereço ${destinoAtual.codigo} suporta ${destinoAtual.capacidade}, ocupação atual: ${destinoAtual.ocupado}, tentativa: +${data.quantidade}.`,

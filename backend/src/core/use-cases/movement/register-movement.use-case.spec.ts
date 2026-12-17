@@ -1,9 +1,14 @@
 import { RegisterMovementUseCase } from './register-movement.use-case';
-import { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
-import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
+import {
+  IBatchRepository,
+  Lote,
+} from '../../interfaces/repositories/i-batch.repository';
+import {
+  IMovementRepository,
+  Movimentacao,
+} from '../../interfaces/repositories/i-movement.repository';
 import { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
 import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
-import { Lote, Movimentacao } from '@prisma/client';
 import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
 
 describe('RegisterMovementUseCase', () => {
@@ -995,6 +1000,91 @@ describe('RegisterMovementUseCase', () => {
       expect(typedBatchRepo.updateQuantidadeDelta.mock.calls).toHaveLength(0);
       expect(typedAddrRepo.updateOcupacaoDelta.mock.calls).toHaveLength(0);
       expect(typedMovRepo.create.mock.calls).toHaveLength(0);
+    });
+
+    it('T-027: deve movimentar quantidades decimais em kg (12.5, 0.25, 1.375) e bloquear RN-TRV-002 em saldo negativo fracionario', async () => {
+      // 1. ENTRADA decimal de 12.5 kg em endereço com capacidade 15 kg e ocupado 2.25 kg
+      typedBatchRepo.findById.mockResolvedValue(makeLote({ quantidade: 0.25 }));
+      typedAddrRepo.findById.mockResolvedValue(
+        makeEndereco({ id: 5, capacidade: 15, ocupado: 2.25 }),
+      );
+      typedProdRepo.findById.mockResolvedValue(makeProduto());
+      typedBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 12.75 }),
+      );
+      typedAddrRepo.updateOcupacaoDelta.mockResolvedValue(
+        makeEndereco({ id: 5, capacidade: 15, ocupado: 14.75 }),
+      );
+      typedMovRepo.create.mockImplementation(async (input) =>
+        makeMovOutput(input),
+      );
+
+      const entradaRes = await typedUseCase.execute({
+        tipo: 'ENTRADA',
+        loteId: 1,
+        quantidade: 12.5,
+        motivo: 'Entrada pigmento fracionado',
+        enderecoOrigemId: null,
+        enderecoDestinoId: 5,
+        usuarioId: 1,
+      });
+
+      expect(entradaRes.quantidade).toBe(12.5);
+      expect(typedBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(1, 12.5);
+      expect(typedAddrRepo.updateOcupacaoDelta).toHaveBeenCalledWith(5, 12.5);
+
+      // 2. SAIDA decimal de 1.375 kg deixando saldo exato 0 (1.375 - 1.375 = 0)
+      jest.clearAllMocks();
+      typedBatchRepo.findById.mockResolvedValue(
+        makeLote({ quantidade: 1.375 }),
+      );
+      typedAddrRepo.findById.mockResolvedValue(
+        makeEndereco({ id: 5, capacidade: 15, ocupado: 1.375 }),
+      );
+      typedBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+        makeLote({ quantidade: 0 }),
+      );
+      typedAddrRepo.updateOcupacaoDelta.mockResolvedValue(
+        makeEndereco({ id: 5, capacidade: 15, ocupado: 0 }),
+      );
+      typedMovRepo.create.mockImplementation(async (input) =>
+        makeMovOutput(input),
+      );
+
+      await typedUseCase.execute({
+        tipo: 'SAIDA',
+        loteId: 1,
+        quantidade: 1.375,
+        motivo: 'Saida exata de pigmento',
+        enderecoOrigemId: 5,
+        enderecoDestinoId: null,
+        usuarioId: 1,
+      });
+
+      expect(typedBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(
+        1,
+        -1.375,
+      );
+      expect(typedAddrRepo.updateOcupacaoDelta).toHaveBeenCalledWith(5, -1.375);
+
+      // 3. RN-TRV-002: SAIDA decimal que excede saldo em 0.001 kg (1.375 - 1.376 < 0)
+      jest.clearAllMocks();
+      typedBatchRepo.findById.mockResolvedValue(
+        makeLote({ quantidade: 1.375 }),
+      );
+
+      await expect(
+        typedUseCase.execute({
+          tipo: 'SAIDA',
+          loteId: 1,
+          quantidade: 1.376,
+          motivo: 'Tentativa saldo negativo fracionario',
+          enderecoOrigemId: 5,
+          enderecoDestinoId: null,
+          usuarioId: 1,
+        }),
+      ).rejects.toThrow(/RN-TRV-002/);
+      expect(typedBatchRepo.updateQuantidadeDelta).not.toHaveBeenCalled();
     });
   });
 });

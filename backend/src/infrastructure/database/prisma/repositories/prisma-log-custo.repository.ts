@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import type { LogCusto as PrismaLogCusto } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   ILogCustoRepository,
   LogCusto,
 } from '../../../../core/interfaces/repositories/i-log-custo.repository';
-
 import { HashService } from '../../../security/hash.service';
+import { roundKg, toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 
 const CHAIN_KEY = 'LogCusto';
 
@@ -15,6 +16,15 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
     private readonly prisma: PrismaService,
     private readonly hashService: HashService,
   ) {}
+
+  private mapToDomain(raw: PrismaLogCusto): LogCusto {
+    return {
+      ...raw,
+      quantidadeAnterior: toKgNumber(raw.quantidadeAnterior),
+      quantidadeNova: toKgNumber(raw.quantidadeNova),
+      motivo: raw.motivo ?? undefined,
+    };
+  }
 
   async create(
     log: Omit<LogCusto, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
@@ -27,44 +37,49 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
         CHAIN_KEY,
       )) as { lastHash: string }[];
 
+      const normalizedLog = {
+        ...log,
+        quantidadeAnterior: roundKg(log.quantidadeAnterior),
+        quantidadeNova: roundKg(log.quantidadeNova),
+      };
+
       let previousHash: string | null = null;
+      let hash: string;
       if (rows && rows.length > 0) {
         previousHash = rows[0].lastHash;
-        const hash = this.hashService.generateHash(log, previousHash);
+        hash = this.hashService.generateHash(normalizedLog, previousHash);
         await (tx as any).chainPointer.update({
           where: { tabela: CHAIN_KEY },
           data: { lastHash: hash },
         });
-        var finalHash = hash; // scoping issue workaround
       } else {
-        const hash = this.hashService.generateHash(log, null);
+        hash = this.hashService.generateHash(normalizedLog, null);
         await (tx as any).chainPointer.upsert({
           where: { tabela: CHAIN_KEY },
           update: { lastHash: hash },
           create: { tabela: CHAIN_KEY, lastHash: hash },
         });
-        var finalHash = hash;
       }
-      const hash = finalHash;
 
       const created = await (tx as any).logCusto.create({
         data: {
           produtoId: log.produtoId,
           custoAnterior: log.custoAnterior,
           custoNovo: log.custoNovo,
-          quantidadeAnterior: log.quantidadeAnterior,
-          quantidadeNova: log.quantidadeNova,
+          quantidadeAnterior: toKgDecimal(normalizedLog.quantidadeAnterior),
+          quantidadeNova: toKgDecimal(normalizedLog.quantidadeNova),
           motivo: log.motivo,
           hash,
           previousHash,
         },
       });
 
-      return { ...created, motivo: created.motivo ?? undefined };
+      return this.mapToDomain(created);
     };
 
     if (existingTx) return execute(existingTx);
-    if (typeof this.prisma.$transaction !== 'function') return execute(this.prisma);
+    if (typeof this.prisma.$transaction !== 'function')
+      return execute(this.prisma);
     return this.prisma.$transaction(execute);
   }
 
@@ -75,10 +90,7 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
       take: 100,
     });
 
-    return logs.map((log) => ({
-      ...log,
-      motivo: log.motivo ?? undefined,
-    }));
+    return logs.map((log) => this.mapToDomain(log));
   }
 
   async findAllOrdered(): Promise<LogCusto[]> {
@@ -87,10 +99,7 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
       take: 1000,
     });
 
-    return logs.map((log) => ({
-      ...log,
-      motivo: log.motivo ?? undefined,
-    }));
+    return logs.map((log) => this.mapToDomain(log));
   }
 
   async findPaginatedOrdered(skip: number, take: number): Promise<LogCusto[]> {
@@ -100,10 +109,7 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
       orderBy: { id: 'asc' },
     });
 
-    return logs.map((log) => ({
-      ...log,
-      motivo: log.motivo ?? undefined,
-    }));
+    return logs.map((log) => this.mapToDomain(log));
   }
 
   async findCursorOrdered(afterId: number, take: number): Promise<LogCusto[]> {
@@ -113,10 +119,7 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
       orderBy: { id: 'asc' },
     });
 
-    return logs.map((log) => ({
-      ...log,
-      motivo: log.motivo ?? undefined,
-    }));
+    return logs.map((log) => this.mapToDomain(log));
   }
 
   async countAll(): Promise<number> {

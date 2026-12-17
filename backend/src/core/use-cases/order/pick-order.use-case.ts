@@ -3,8 +3,8 @@ import { IBatchRepository } from '../../interfaces/repositories/i-batch.reposito
 import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
 import { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
 import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
-import { Movimentacao } from '@prisma/client';
 import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
+import { roundKg } from '../../domain/utils/quantity.util';
 
 export interface PickSuggestion {
   itemPedidoId: number;
@@ -77,7 +77,9 @@ export class PickOrderUseCase {
         return a.validade.getTime() - b.validade.getTime();
       });
 
-      let quantidadeRestante = item.quantidadeSolicitada - item.quantidadeSeparada;
+      let quantidadeRestante = roundKg(
+        item.quantidadeSolicitada - item.quantidadeSeparada,
+      );
       const sugestoes: PickSuggestion[] = [];
 
       for (const lote of lotesOrdenados) {
@@ -110,7 +112,9 @@ export class PickOrderUseCase {
         // (estratégia "esvaziar primeiro" — menos fragmentação de endereços).
         const alocacoes = await this.movementRepository.findAllocationByLote(lote.id);
 
-        const totalAlocado = alocacoes.reduce((acc, a) => acc + a.quantidadeAlocada, 0);
+        const totalAlocado = roundKg(
+          alocacoes.reduce((acc, a) => acc + a.quantidadeAlocada, 0),
+        );
 
         // Quantidade desta sugestão que precisa ser "desalocada" de endereços físicos.
         // Caso totalAlocado < qtdDoLote, o restante é cross-docking (sem endereço físico).
@@ -131,11 +135,15 @@ export class PickOrderUseCase {
             enderecoOrigemId: alocacao.enderecoId,
           });
 
-          qtdARestirardosEnderecos -= qtdDesteEndereco;
+          qtdARestirardosEnderecos = roundKg(
+            qtdARestirardosEnderecos - qtdDesteEndereco,
+          );
         }
 
         // Estoque em cross-docking (restante que não tinha endereço físico)
-        const qtdCrossDocking = qtdDoLote - Math.min(qtdDoLote, totalAlocado);
+        const qtdCrossDocking = roundKg(
+          qtdDoLote - Math.min(qtdDoLote, totalAlocado),
+        );
         if (qtdCrossDocking > 0) {
           pickSources.push({
             loteId: lote.id,
@@ -145,7 +153,7 @@ export class PickOrderUseCase {
           });
         }
 
-        quantidadeRestante -= qtdDoLote;
+        quantidadeRestante = roundKg(quantidadeRestante - qtdDoLote);
       }
 
       if (quantidadeRestante > 0) {
@@ -207,7 +215,9 @@ export class PickOrderUseCase {
       for (const source of pickSources) {
         totalPorLote.set(
           source.loteId,
-          (totalPorLote.get(source.loteId) ?? 0) + source.quantidadePegar,
+          roundKg(
+            (totalPorLote.get(source.loteId) ?? 0) + source.quantidadePegar,
+          ),
         );
 
         if (source.enderecoOrigemId !== null) {
@@ -218,19 +228,26 @@ export class PickOrderUseCase {
           }
           mapaEnd.set(
             source.enderecoOrigemId,
-            (mapaEnd.get(source.enderecoOrigemId) ?? 0) +
-              source.quantidadePegar,
+            roundKg(
+              (mapaEnd.get(source.enderecoOrigemId) ?? 0) +
+                source.quantidadePegar,
+            ),
           );
 
           decrementoPorEndereco.set(
             source.enderecoOrigemId,
-            (decrementoPorEndereco.get(source.enderecoOrigemId) ?? 0) +
-              source.quantidadePegar,
+            roundKg(
+              (decrementoPorEndereco.get(source.enderecoOrigemId) ?? 0) +
+                source.quantidadePegar,
+            ),
           );
         } else {
           crossDockPorLote.set(
             source.loteId,
-            (crossDockPorLote.get(source.loteId) ?? 0) + source.quantidadePegar,
+            roundKg(
+              (crossDockPorLote.get(source.loteId) ?? 0) +
+                source.quantidadePegar,
+            ),
           );
         }
       }
@@ -287,11 +304,12 @@ export class PickOrderUseCase {
 
         const qtdCrossDock = crossDockPorLote.get(loteId) ?? 0;
         if (qtdCrossDock > 0) {
-          const totalAlocadoAtual = alocacoesAtuais.reduce(
-            (acc, a) => acc + a.quantidadeAlocada,
-            0,
+          const totalAlocadoAtual = roundKg(
+            alocacoesAtuais.reduce((acc, a) => acc + a.quantidadeAlocada, 0),
           );
-          const saldoDocaAtual = loteAtual.quantidade - totalAlocadoAtual;
+          const saldoDocaAtual = roundKg(
+            loteAtual.quantidade - totalAlocadoAtual,
+          );
           if (saldoDocaAtual < qtdCrossDock) {
             throw new DomainException(
               `RN-ARM-001: Saldo em doca insuficiente para cross-docking do lote ${loteId} (disponível em doca: ${saldoDocaAtual}, solicitado: ${qtdCrossDock}).`,
@@ -364,8 +382,10 @@ export class PickOrderUseCase {
         for (const sugestao of itemPicking.sugestoes) {
           separadoPorItem.set(
             sugestao.itemPedidoId,
-            (separadoPorItem.get(sugestao.itemPedidoId) ?? 0) +
-              sugestao.quantidadeSeparada,
+            roundKg(
+              (separadoPorItem.get(sugestao.itemPedidoId) ?? 0) +
+                sugestao.quantidadeSeparada,
+            ),
           );
         }
       }
@@ -376,7 +396,7 @@ export class PickOrderUseCase {
             ?.quantidadeSeparada ?? 0;
         await ctx.orderRepository.updateItemSeparado(
           itemPedidoId,
-          qtdPrevia + qtdAdicional,
+          roundKg(qtdPrevia + qtdAdicional),
         );
       }
 

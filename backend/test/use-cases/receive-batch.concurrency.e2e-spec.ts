@@ -115,7 +115,7 @@ describe('ReceiveBatchUseCase - Concurrency Test (@code.assure.elite)', () => {
     });
 
     expect(lotes).toHaveLength(2);
-    const quantidadeTotal = lotes.reduce((acc, l) => acc + l.quantidade, 0);
+    const quantidadeTotal = lotes.reduce((acc, l) => acc + Number(l.quantidade), 0);
     expect(quantidadeTotal).toBe(15);
   });
 });

@@ -1,8 +1,13 @@
 import { RegisterMovementUseCase } from '../../src/core/use-cases/movement/register-movement.use-case';
-import { IBatchRepository } from '../../src/core/interfaces/repositories/i-batch.repository';
-import { IMovementRepository } from '../../src/core/interfaces/repositories/i-movement.repository';
+import {
+  IBatchRepository,
+  Lote,
+} from '../../src/core/interfaces/repositories/i-batch.repository';
+import {
+  IMovementRepository,
+  Movimentacao,
+} from '../../src/core/interfaces/repositories/i-movement.repository';
 import { IUnitOfWork } from '../../src/core/interfaces/repositories/i-unit-of-work';
-import { Movimentacao, Lote } from '@prisma/client';
 
 describe('RegisterMovementUseCase (@code.assure.elite)', () => {
   let useCase: RegisterMovementUseCase;

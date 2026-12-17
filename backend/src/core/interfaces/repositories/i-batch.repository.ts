@@ -1,7 +1,17 @@
-import { Lote } from '@prisma/client';
+export interface Lote {
+  id: number;
+  numeroLote: string;
+  produtoId: number;
+  quantidade: number;
+  validade: Date | null;
+  ativo: boolean;
+  emInventario: boolean;
+  notaFiscalId: number | null;
+  evidenciaUrl: string | null;
+}
 
 export interface IBatchRepository {
-  create(data: Omit<Lote, 'id' | 'criadoEm'>): Promise<Lote>;
+  create(data: Omit<Lote, 'id'>): Promise<Lote>;
   findById(id: number): Promise<Lote | null>;
   findAvailableByProduct(produtoId: number): Promise<Lote[]>;
   updateQuantidade(id: number, novaQuantidade: number): Promise<Lote>;

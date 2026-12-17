@@ -1,9 +1,13 @@
 import { Injectable } from '@nestjs/common';
+import type { Movimentacao as PrismaMovimentacao } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { IMovementRepository, LoteAddressAllocation } from '../../../../core/interfaces/repositories/i-movement.repository';
-import { Movimentacao } from '@prisma/client';
-
+import {
+  IMovementRepository,
+  LoteAddressAllocation,
+  Movimentacao,
+} from '../../../../core/interfaces/repositories/i-movement.repository';
 import { HashService } from '../../../security/hash.service';
+import { roundKg, toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 
 /** Nome da tabela auditada para identificar o ChainPointer */
 const CHAIN_KEY = 'Movimentacao';
@@ -14,6 +18,22 @@ export class PrismaMovementRepository implements IMovementRepository {
     private readonly prisma: PrismaService,
     private readonly hashService: HashService,
   ) {}
+
+  private mapToDomain(raw: PrismaMovimentacao): Movimentacao {
+    const { pedidoId, quantidade, ...rest } = raw;
+    // Preserva compatibilidade da cadeia SHA-256: omitir pedidoId quando null
+    if (pedidoId === null || pedidoId === undefined) {
+      return {
+        ...rest,
+        quantidade: toKgNumber(quantidade),
+      };
+    }
+    return {
+      ...rest,
+      pedidoId,
+      quantidade: toKgNumber(quantidade),
+    };
+  }
 
   async create(
     data: Omit<Movimentacao, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
@@ -34,7 +54,18 @@ export class PrismaMovementRepository implements IMovementRepository {
       );
 
       const previousHash = rows && rows.length > 0 ? rows[0].lastHash : null;
-      const hash = this.hashService.generateHash(data, previousHash);
+
+      // Payload determinístico para hash: quantidade arredondada em kg e sem pedidoId quando null
+      const normalizedQuantity = roundKg(data.quantidade);
+      const hashPayload: Record<string, unknown> = {
+        ...data,
+        quantidade: normalizedQuantity,
+      };
+      if (hashPayload.pedidoId === null || hashPayload.pedidoId === undefined) {
+        delete hashPayload.pedidoId;
+      }
+
+      const hash = this.hashService.generateHash(hashPayload, previousHash);
 
       if (rows && rows.length > 0) {
         await tx.chainPointer.update({
@@ -49,9 +80,16 @@ export class PrismaMovementRepository implements IMovementRepository {
         });
       }
 
-      return tx.movimentacao.create({
-        data: { ...data, hash, previousHash },
+      const created = await tx.movimentacao.create({
+        data: {
+          ...data,
+          quantidade: toKgDecimal(normalizedQuantity),
+          pedidoId: data.pedidoId ?? null,
+          hash,
+          previousHash,
+        },
       });
+      return this.mapToDomain(created);
     };
 
     if (existingTx) return execute(existingTx as PrismaService);
@@ -62,46 +100,48 @@ export class PrismaMovementRepository implements IMovementRepository {
   }
 
   async findByLote(loteId: number): Promise<Movimentacao[]> {
-    return this.prisma.movimentacao.findMany({
+    const list = await this.prisma.movimentacao.findMany({
       where: { loteId },
       orderBy: { criadoEm: 'desc' },
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async findAllOrdered(): Promise<Movimentacao[]> {
-    return this.prisma.movimentacao.findMany({
+    const list = await this.prisma.movimentacao.findMany({
       orderBy: { id: 'asc' },
       take: 1000,
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async findPaginatedOrdered(
     skip: number,
     take: number,
   ): Promise<Movimentacao[]> {
-    return this.prisma.movimentacao.findMany({
+    const list = await this.prisma.movimentacao.findMany({
       skip,
       take: Math.min(Math.max(1, take), 1000),
       orderBy: { id: 'asc' },
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async findCursorOrdered(
     afterId: number,
     take: number,
   ): Promise<Movimentacao[]> {
-    return this.prisma.movimentacao.findMany({
+    const list = await this.prisma.movimentacao.findMany({
       where: { id: { gt: afterId } },
       take: Math.min(Math.max(1, take), 1000),
       orderBy: { id: 'asc' },
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async countAll(): Promise<number> {
     return this.prisma.movimentacao.count();
   }
-
-
 
   async getMovementQuantitiesByProduct(
     dias: number,
@@ -120,7 +160,7 @@ export class PrismaMovementRepository implements IMovementRepository {
 
     return result.map((r) => ({
       produtoId: Number(r.produtoId),
-      quantidadeTotal: Number(r.quantidadeTotal),
+      quantidadeTotal: toKgNumber(r.quantidadeTotal),
     }));
   }
 
@@ -135,17 +175,9 @@ export class PrismaMovementRepository implements IMovementRepository {
 
   /**
    * ADR-001: Calcula a posição física atual de um lote por endereço.
-   *
-   * Fórmula:
-   *   Alocado(lote, endereço) = SUM(ARMAZENAGEM onde enderecoDestinoId = endereço)
-   *                            - SUM(EXPEDICAO onde enderecoOrigemId = endereço)
-   *
-   * Apenas endereços com alocação positiva são retornados (já esvaziados são excluídos).
-   * Retorno ordenado por quantidadeAlocada DESC para que o PickOrderUseCase
-   * esvazie endereços na ordem de maior alocação primeiro (menos fragmentação).
    */
   async findAllocationByLote(loteId: number): Promise<LoteAddressAllocation[]> {
-    const rows: Array<{ enderecoId: bigint; quantidadeAlocada: bigint }> =
+    const rows: Array<{ enderecoId: bigint; quantidadeAlocada: unknown }> =
       await this.prisma.$queryRaw`
         SELECT
           "enderecoId",
@@ -168,7 +200,7 @@ export class PrismaMovementRepository implements IMovementRepository {
 
     return rows.map((r) => ({
       enderecoId: Number(r.enderecoId),
-      quantidadeAlocada: Number(r.quantidadeAlocada),
+      quantidadeAlocada: toKgNumber(r.quantidadeAlocada as any),
     }));
   }
 }

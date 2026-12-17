@@ -1,4 +1,15 @@
-import { Produto } from '@prisma/client';
+export interface Produto {
+  id: number;
+  sku: string;
+  descricao: string;
+  categoria: string;
+  perecivel: boolean;
+  tipoZonaRequerida: string;
+  custoMedio: number;
+  ativo: boolean;
+  curvaAbc: string;
+  estoqueMinimo?: number | null;
+}
 
 export interface IProductRepository {
   create(

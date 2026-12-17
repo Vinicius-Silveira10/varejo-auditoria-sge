@@ -1,18 +1,41 @@
-import { IsString, IsArray, ValidateNested, IsInt, Min } from 'class-validator';
+import {
+  IsString,
+  IsArray,
+  ValidateNested,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsPositive,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 class CreateOrderItemDto {
   @IsInt()
   produtoId: number;
 
+  @IsOptional()
   @IsInt()
-  @Min(1)
+  @IsPositive()
+  loteId?: number;
+
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
   quantidadeSolicitada: number;
 }
 
 export class CreateOrderDto {
   @IsString()
   codigoPedido: string;
+
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  clienteId?: number;
+
+  @IsOptional()
+  @IsString()
+  destino?: string;
 
   @IsArray()
   @ValidateNested({ each: true })

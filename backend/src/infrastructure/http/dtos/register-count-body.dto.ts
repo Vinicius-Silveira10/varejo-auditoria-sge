@@ -14,8 +14,8 @@ export class RegisterCountBodyDto {
   @IsPositive()
   contagemId: number;
 
-  @ApiProperty({ description: 'Quantidade física contada', example: 98 })
-  @IsInt()
+  @ApiProperty({ description: 'Quantidade física contada (kg)', example: 98.5 })
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   quantidadeFisica: number;
 

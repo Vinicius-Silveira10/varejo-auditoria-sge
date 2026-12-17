@@ -14,10 +14,10 @@ export class RequestAdjustmentBodyDto {
   loteId: number;
 
   @ApiProperty({
-    description: 'Variação da quantidade (pode ser negativa para perdas)',
-    example: -10,
+    description: 'Variação da quantidade em kg (pode ser negativa para perdas)',
+    example: -10.5,
   })
-  @IsInt()
+  @IsNumber({ maxDecimalPlaces: 3 })
   quantidadeDelta: number;
 
   @ApiProperty({

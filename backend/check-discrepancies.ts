@@ -16,7 +16,7 @@ async function main() {
       WHERE m."enderecoDestinoId" = ${addr.id} OR m."enderecoOrigemId" = ${addr.id}
     `;
     const realOcc = Number(raw[0]?.real_occupation || 0);
-    if (realOcc !== addr.ocupado) {
+    if (realOcc !== Number(addr.ocupado)) {
       console.log(`Endereco ${addr.codigo} (ID: ${addr.id}) - Ocupado DB: ${addr.ocupado}, Calculado: ${realOcc}`);
       discrepantCount++;
     }

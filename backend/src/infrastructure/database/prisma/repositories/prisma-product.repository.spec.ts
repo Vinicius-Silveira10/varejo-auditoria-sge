@@ -39,8 +39,13 @@ describe('PrismaProductRepository', () => {
 
     const result = await repository.create(data);
 
-    expect(prismaService.produto.create).toHaveBeenCalledWith({ data });
-    expect(result).toEqual(mockCreated);
+    expect(prismaService.produto.create).toHaveBeenCalledWith({
+      data: {
+        ...data,
+        estoqueMinimo: null,
+      },
+    });
+    expect(result).toEqual({ ...mockCreated, estoqueMinimo: null });
   });
 
   it('deve buscar um produto por SKU', async () => {
@@ -63,7 +68,7 @@ describe('PrismaProductRepository', () => {
     expect(prismaService.produto.findUnique).toHaveBeenCalledWith({
       where: { sku },
     });
-    expect(result).toEqual(mockResult);
+    expect(result).toEqual({ ...mockResult, estoqueMinimo: null });
   });
 
   it('deve atualizar o custo medio', async () => {
@@ -86,7 +91,7 @@ describe('PrismaProductRepository', () => {
       where: { id },
       data: { custoMedio: novoCusto },
     });
-    expect(result).toEqual(mockResult);
+    expect(result).toEqual({ ...mockResult, estoqueMinimo: null });
   });
 
   it('deve desativar um produto (soft delete)', async () => {
@@ -108,6 +113,6 @@ describe('PrismaProductRepository', () => {
       where: { id },
       data: { ativo: false },
     });
-    expect(result).toEqual(mockResult);
+    expect(result).toEqual({ ...mockResult, estoqueMinimo: null });
   });
 });

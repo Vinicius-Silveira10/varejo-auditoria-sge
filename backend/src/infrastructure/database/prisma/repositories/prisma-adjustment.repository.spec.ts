@@ -1,4 +1,5 @@
-﻿import { Test, TestingModule } from '@nestjs/testing';
+﻿import { Prisma } from '@prisma/client';
+import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaAdjustmentRepository } from './prisma-adjustment.repository';
 import { PrismaService } from '../prisma.service';
 
@@ -54,10 +55,10 @@ describe('PrismaAdjustmentRepository', () => {
     expect(prismaService.ajusteEstoque.create).toHaveBeenCalledWith({
       data: {
         loteId: 10,
-        quantidadeDelta: -5,
+        quantidadeDelta: new Prisma.Decimal(-5),
         motivo: 'Avaria',
         valorDelta: -50,
-        saldoTeorico: 100,
+        saldoTeorico: new Prisma.Decimal(100),
         statusAprovacao: 'PENDENTE',
         solicitanteId: 2,
         aprovadorId: undefined,

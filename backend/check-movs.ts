@@ -6,7 +6,7 @@ async function main() {
   const addresses = await prisma.endereco.findMany();
   
   for (const addr of addresses) {
-    if (addr.ocupado > 0) {
+    if (Number(addr.ocupado) > 0) {
       const movs = await prisma.movimentacao.findMany({
         where: {
           OR: [

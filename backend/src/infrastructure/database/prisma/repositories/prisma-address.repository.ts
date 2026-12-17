@@ -1,42 +1,61 @@
 import { Injectable } from '@nestjs/common';
+import type { Endereco as PrismaEndereco } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { IAddressRepository } from '../../../../core/interfaces/repositories/i-address.repository';
+import {
+  Endereco,
+  IAddressRepository,
+} from '../../../../core/interfaces/repositories/i-address.repository';
 import { DomainException } from '../../../../core/exceptions/domain.exception';
-import { Endereco } from '@prisma/client';
+import { toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 
 @Injectable()
 export class PrismaAddressRepository implements IAddressRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  private mapToDomain(raw: PrismaEndereco): Endereco {
+    return {
+      ...raw,
+      capacidade: toKgNumber(raw.capacidade),
+      ocupado: toKgNumber(raw.ocupado),
+    };
+  }
+
   async create(
     data: Omit<Endereco, 'id' | 'ocupado' | 'ativo' | 'bloqueado'>,
   ): Promise<Endereco> {
-    return this.prisma.endereco.create({
-      data,
+    const created = await this.prisma.endereco.create({
+      data: {
+        ...data,
+        capacidade: toKgDecimal(data.capacidade),
+      },
     });
+    return this.mapToDomain(created);
   }
 
   async findById(id: number): Promise<Endereco | null> {
-    return this.prisma.endereco.findUnique({
+    const found = await this.prisma.endereco.findUnique({
       where: { id },
     });
+    return found ? this.mapToDomain(found) : null;
   }
 
   async findByCodigo(codigo: string): Promise<Endereco | null> {
-    return this.prisma.endereco.findUnique({
+    const found = await this.prisma.endereco.findUnique({
       where: { codigo },
     });
+    return found ? this.mapToDomain(found) : null;
   }
 
   async disable(id: number): Promise<Endereco> {
-    return this.prisma.endereco.update({
+    const updated = await this.prisma.endereco.update({
       where: { id },
       data: { ativo: false },
     });
+    return this.mapToDomain(updated);
   }
 
   async findAvailableByZona(tipoZona: string): Promise<Endereco[]> {
-    return this.prisma.endereco.findMany({
+    const list = await this.prisma.endereco.findMany({
       where: {
         tipoZona,
         ativo: true,
@@ -44,20 +63,23 @@ export class PrismaAddressRepository implements IAddressRepository {
       },
       orderBy: { ocupado: 'asc' }, // Less occupied first (more space available)
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async updateOcupacao(id: number, novaOcupacao: number): Promise<Endereco> {
-    return this.prisma.endereco.update({
+    const updated = await this.prisma.endereco.update({
       where: { id },
-      data: { ocupado: novaOcupacao },
+      data: { ocupado: toKgDecimal(novaOcupacao) },
     });
+    return this.mapToDomain(updated);
   }
 
   async updateOcupacaoDelta(id: number, delta: number): Promise<Endereco> {
-    const enderecoDb = await this.prisma.endereco.update({
+    const enderecoRaw = await this.prisma.endereco.update({
       where: { id },
-      data: { ocupado: { increment: delta } },
+      data: { ocupado: { increment: toKgDecimal(delta) } },
     });
+    const enderecoDb = this.mapToDomain(enderecoRaw);
     if (enderecoDb.ocupado < 0) {
       throw new DomainException(
         `RN-ARM-001: Ocupação negativa não permitida no endereço ${enderecoDb.codigo}.`,
@@ -72,23 +94,26 @@ export class PrismaAddressRepository implements IAddressRepository {
   }
 
   async bloquear(id: number): Promise<Endereco> {
-    return this.prisma.endereco.update({
+    const updated = await this.prisma.endereco.update({
       where: { id },
       data: { bloqueado: true },
     });
+    return this.mapToDomain(updated);
   }
 
   async desbloquear(id: number): Promise<Endereco> {
-    return this.prisma.endereco.update({
+    const updated = await this.prisma.endereco.update({
       where: { id },
       data: { bloqueado: false },
     });
+    return this.mapToDomain(updated);
   }
 
   async findAll(): Promise<Endereco[]> {
-    return this.prisma.endereco.findMany({
+    const list = await this.prisma.endereco.findMany({
       where: { ativo: true },
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async aggregateOccupationByZone(): Promise<
@@ -109,8 +134,8 @@ export class PrismaAddressRepository implements IAddressRepository {
 
     return aggregations.map((agg) => ({
       tipoZona: agg.tipoZona,
-      capacidadeTotal: agg._sum.capacidade || 0,
-      ocupacaoTotal: agg._sum.ocupado || 0,
+      capacidadeTotal: toKgNumber(agg._sum.capacidade),
+      ocupacaoTotal: toKgNumber(agg._sum.ocupado),
     }));
   }
 }

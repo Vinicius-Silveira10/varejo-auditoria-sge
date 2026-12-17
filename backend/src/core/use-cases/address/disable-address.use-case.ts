@@ -1,5 +1,7 @@
-import { IAddressRepository } from '../../interfaces/repositories/i-address.repository';
-import { Endereco } from '@prisma/client';
+import {
+  Endereco,
+  IAddressRepository,
+} from '../../interfaces/repositories/i-address.repository';
 import { DomainException, NotFoundException } from '../../exceptions/domain.exception';
 
 export class DisableAddressUseCase {

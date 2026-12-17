@@ -20,8 +20,8 @@ async function run() {
       _sum: { quantidade: true },
     });
     
-    const ocupadoReal = (entradas._sum.quantidade || 0) - (saidas._sum.quantidade || 0);
-    if (ocupadoReal !== end.ocupado) {
+    const ocupadoReal = Number(entradas._sum.quantidade || 0) - Number(saidas._sum.quantidade || 0);
+    if (ocupadoReal !== Number(end.ocupado)) {
       console.log(`Divergência no Endereço ${end.codigo} (ID: ${end.id}): Ocupado db=${end.ocupado}, Real Movimentado=${ocupadoReal}`);
       divergencias++;
     }

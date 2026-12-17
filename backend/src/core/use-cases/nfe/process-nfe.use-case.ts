@@ -1,4 +1,8 @@
-import { INotaFiscalRepository } from '../../interfaces/repositories/i-nota-fiscal.repository';
+import {
+  INotaFiscalRepository,
+  ItemNfe,
+  NotaFiscal,
+} from '../../interfaces/repositories/i-nota-fiscal.repository';
 import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
 import {
   ParseNfeXmlService,
@@ -6,7 +10,6 @@ import {
   ParsedNfeItem,
 } from './parse-nfe-xml.service';
 import { ReceiveBatchUseCase } from '../batch/receive-batch.use-case';
-import { NotaFiscal, ItemNfe } from '@prisma/client';
 import { ConflictException } from '../../exceptions/domain.exception';
 
 /** Tolerância sistêmica de 2% para divergências de quantidade (RN-REC-001 / PRC-REC-001) */

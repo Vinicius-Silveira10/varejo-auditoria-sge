@@ -123,7 +123,7 @@ export class AddressController {
     try {
       const dto = {
         produtoId: parseInt(produtoId, 10),
-        quantidade: parseInt(quantidade, 10),
+        quantidade: parseFloat(quantidade),
       };
       if (
         isNaN(dto.produtoId) ||

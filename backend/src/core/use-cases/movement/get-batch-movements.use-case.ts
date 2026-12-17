@@ -1,5 +1,7 @@
-import { IMovementRepository } from '../../interfaces/repositories/i-movement.repository';
-import { Movimentacao } from '@prisma/client';
+import {
+  IMovementRepository,
+  Movimentacao,
+} from '../../interfaces/repositories/i-movement.repository';
 import { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
 import { NotFoundException } from '../../exceptions/domain.exception';
 

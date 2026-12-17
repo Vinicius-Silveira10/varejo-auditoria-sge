@@ -5,6 +5,12 @@ import {
   ContagemInventario,
 } from '../../../../core/interfaces/repositories/i-inventory-count.repository';
 import { StatusContagem } from '@prisma/client';
+import type { ContagemInventario as PrismaContagemInventario } from '@prisma/client';
+import {
+  toKgDecimal,
+  toKgNumber,
+  toOptionalKgNumber,
+} from '../utils/kg-decimal.util';
 
 @Injectable()
 export class PrismaInventoryCountRepository implements IInventoryCountRepository {
@@ -16,8 +22,11 @@ export class PrismaInventoryCountRepository implements IInventoryCountRepository
     const contagem = await this.prisma.contagemInventario.create({
       data: {
         loteId: data.loteId,
-        quantidadeFisica: data.quantidadeFisica,
-        quantidadeTeorica: data.quantidadeTeorica,
+        quantidadeFisica:
+          data.quantidadeFisica !== undefined
+            ? toKgDecimal(data.quantidadeFisica)
+            : null,
+        quantidadeTeorica: toKgDecimal(data.quantidadeTeorica),
         status: data.status as StatusContagem,
         usuarioId: data.usuarioId,
       },
@@ -43,7 +52,7 @@ export class PrismaInventoryCountRepository implements IInventoryCountRepository
     const contagem = await this.prisma.contagemInventario.update({
       where: { id },
       data: {
-        quantidadeFisica,
+        quantidadeFisica: toKgDecimal(quantidadeFisica),
         status: status as StatusContagem,
       },
     });
@@ -122,9 +131,9 @@ export class PrismaInventoryCountRepository implements IInventoryCountRepository
 
     return {
       totalContagens: Number(result[0].totalContagens),
-      totalTeorico: Number(result[0].totalTeorico),
-      totalFisico: Number(result[0].totalFisico),
-      totalDivergenciaAbsoluta: Number(result[0].totalDivergenciaAbsoluta),
+      totalTeorico: toKgNumber(result[0].totalTeorico),
+      totalFisico: toKgNumber(result[0].totalFisico),
+      totalDivergenciaAbsoluta: toKgNumber(result[0].totalDivergenciaAbsoluta),
       perdaFinanceiraTotal: Number(result[0].perdaFinanceiraTotal),
     };
   }
@@ -137,12 +146,15 @@ export class PrismaInventoryCountRepository implements IInventoryCountRepository
     });
   }
 
-  private mapToDomain(prismaContagem: any): ContagemInventario {
+  private mapToDomain(
+    prismaContagem: PrismaContagemInventario,
+  ): ContagemInventario {
+    const fisica = toOptionalKgNumber(prismaContagem.quantidadeFisica);
     return {
       id: prismaContagem.id,
       loteId: prismaContagem.loteId,
-      quantidadeFisica: prismaContagem.quantidadeFisica ?? undefined,
-      quantidadeTeorica: prismaContagem.quantidadeTeorica,
+      quantidadeFisica: fisica !== null ? fisica : undefined,
+      quantidadeTeorica: toKgNumber(prismaContagem.quantidadeTeorica),
       status: prismaContagem.status,
       usuarioId: prismaContagem.usuarioId,
       criadoEm: prismaContagem.criadoEm,

@@ -1,4 +1,13 @@
-import { Endereco } from '@prisma/client';
+export interface Endereco {
+  id: number;
+  codigo: string;
+  zona: string;
+  tipoZona: string;
+  capacidade: number;
+  ocupado: number;
+  ativo: boolean;
+  bloqueado: boolean;
+}
 
 export interface IAddressRepository {
   create(

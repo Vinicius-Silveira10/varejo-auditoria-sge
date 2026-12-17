@@ -1,9 +1,9 @@
 import {
   IOrderRepository,
+  PedidoExpedicao,
   PedidoExpedicaoWithItems,
 } from '../../interfaces/repositories/i-order.repository';
 import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
-import { PedidoExpedicao } from '@prisma/client';
 import {
   DomainException,
   NotFoundException,

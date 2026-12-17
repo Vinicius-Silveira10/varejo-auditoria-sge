@@ -1,4 +1,4 @@
-import { IsInt, IsNotEmpty, IsPositive, IsString } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsString, Min } from 'class-validator';
 
 export class RegisterAddressDto {
   @IsString()
@@ -9,7 +9,7 @@ export class RegisterAddressDto {
   @IsNotEmpty()
   zona: string;
 
-  @IsInt()
-  @IsPositive()
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
   capacidade: number;
 }

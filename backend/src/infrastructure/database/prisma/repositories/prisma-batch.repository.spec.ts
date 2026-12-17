@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { PrismaBatchRepository } from './prisma-batch.repository';
 import { PrismaService } from '../prisma.service';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -41,7 +42,12 @@ describe('PrismaBatchRepository', () => {
 
     const result = await repository.create(data);
 
-    expect(prismaService.lote.create).toHaveBeenCalledWith({ data });
+    expect(prismaService.lote.create).toHaveBeenCalledWith({
+      data: {
+        ...data,
+        quantidade: new Prisma.Decimal(50),
+      },
+    });
     expect(result).toEqual(mockCreated);
   });
 
@@ -115,7 +121,7 @@ describe('PrismaBatchRepository', () => {
 
     expect(prismaService.lote.update).toHaveBeenCalledWith({
       where: { id: loteId },
-      data: { quantidade: novaQuantidade },
+      data: { quantidade: new Prisma.Decimal(novaQuantidade) },
     });
     expect(result).toEqual(mockLote);
   });

@@ -1,12 +1,12 @@
-import { IsInt, IsNotEmpty, Min } from 'class-validator';
+import { IsInt, IsNotEmpty, IsNumber, Min } from 'class-validator';
 
 export class SuggestPutawayDto {
   @IsInt()
   @IsNotEmpty()
   produtoId: number;
 
-  @IsInt()
-  @Min(1)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
   @IsNotEmpty()
   quantidade: number;
 }

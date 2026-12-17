@@ -1,33 +1,69 @@
 import { Injectable } from '@nestjs/common';
+import type {
+  Lote as PrismaLote,
+  Movimentacao as PrismaMovimentacao,
+} from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { IBatchRepository } from '../../../../core/interfaces/repositories/i-batch.repository';
+import {
+  IBatchRepository,
+  Lote,
+} from '../../../../core/interfaces/repositories/i-batch.repository';
 import { DomainException } from '../../../../core/exceptions/domain.exception';
-import { Lote } from '@prisma/client';
+import { toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
 
 @Injectable()
 export class PrismaBatchRepository implements IBatchRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(data: Omit<Lote, 'id' | 'criadoEm'>): Promise<Lote> {
-    return this.prisma.lote.create({
-      data,
+  private mapToDomain(
+    raw: PrismaLote & { movimentacoes?: PrismaMovimentacao[] },
+  ): Lote {
+    const { movimentacoes, quantidade, ...rest } = raw;
+    const mapped: Lote & {
+      movimentacoes?: Array<
+        Omit<PrismaMovimentacao, 'quantidade'> & { quantidade: number }
+      >;
+    } = {
+      ...rest,
+      quantidade: toKgNumber(quantidade),
+      ...(Array.isArray(movimentacoes)
+        ? {
+            movimentacoes: movimentacoes.map((m) => ({
+              ...m,
+              quantidade: toKgNumber(m.quantidade),
+            })),
+          }
+        : {}),
+    };
+    return mapped;
+  }
+
+  async create(data: Omit<Lote, 'id'>): Promise<Lote> {
+    const created = await this.prisma.lote.create({
+      data: {
+        ...data,
+        quantidade: toKgDecimal(data.quantidade),
+      },
     });
+    return this.mapToDomain(created);
   }
 
   async findById(id: number): Promise<Lote | null> {
-    return this.prisma.lote.findUnique({
+    const found = await this.prisma.lote.findUnique({
       where: { id },
     });
+    return found ? this.mapToDomain(found) : null;
   }
 
   async findByNumeroLote(numeroLote: string): Promise<Lote | null> {
-    return this.prisma.lote.findFirst({
+    const found = await this.prisma.lote.findFirst({
       where: { numeroLote },
     });
+    return found ? this.mapToDomain(found) : null;
   }
 
   async findAvailableByProduct(produtoId: number): Promise<Lote[]> {
-    return this.prisma.lote.findMany({
+    const list = await this.prisma.lote.findMany({
       where: {
         produtoId,
         quantidade: { gt: 0 },
@@ -35,27 +71,27 @@ export class PrismaBatchRepository implements IBatchRepository {
         emInventario: false,
         // RN-EXP-007 (Parte B): exclui lotes com validade passada na origem.
         // Lotes sem validade (null) são não-perecíveis — sempre permitidos.
-        OR: [
-          { validade: null },
-          { validade: { gte: new Date() } },
-        ],
+        OR: [{ validade: null }, { validade: { gte: new Date() } }],
       },
       orderBy: { validade: 'asc' }, // FEFO base ordering
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async updateQuantidade(id: number, novaQuantidade: number): Promise<Lote> {
-    return this.prisma.lote.update({
+    const updated = await this.prisma.lote.update({
       where: { id },
-      data: { quantidade: novaQuantidade },
+      data: { quantidade: toKgDecimal(novaQuantidade) },
     });
+    return this.mapToDomain(updated);
   }
 
   async updateQuantidadeDelta(id: number, delta: number): Promise<Lote> {
-    const loteDb = await this.prisma.lote.update({
+    const loteRaw = await this.prisma.lote.update({
       where: { id },
-      data: { quantidade: { increment: delta } },
+      data: { quantidade: { increment: toKgDecimal(delta) } },
     });
+    const loteDb = this.mapToDomain(loteRaw);
     if (loteDb.quantidade < 0) {
       throw new DomainException('RN-TRV-002: Saldo insuficiente no lote.');
     }
@@ -63,10 +99,11 @@ export class PrismaBatchRepository implements IBatchRepository {
   }
 
   async updateInventarioStatus(id: number, status: boolean): Promise<Lote> {
-    return this.prisma.lote.update({
+    const updated = await this.prisma.lote.update({
       where: { id },
       data: { emInventario: status },
     });
+    return this.mapToDomain(updated);
   }
 
   async countByNotaFiscal(notaFiscalId: number): Promise<number> {
@@ -79,7 +116,7 @@ export class PrismaBatchRepository implements IBatchRepository {
     const limitDate = new Date();
     limitDate.setDate(limitDate.getDate() + days);
 
-    return this.prisma.lote.findMany({
+    const list = await this.prisma.lote.findMany({
       where: {
         quantidade: { gt: 0 },
         ativo: true,
@@ -94,6 +131,7 @@ export class PrismaBatchRepository implements IBatchRepository {
         produto: true,
       } as any,
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async getDeadStockKpi(): Promise<{
@@ -153,13 +191,13 @@ export class PrismaBatchRepository implements IBatchRepository {
 
     const result = new Map<number, number>();
     for (const row of grouped) {
-      result.set(row.produtoId, row._sum.quantidade ?? 0);
+      result.set(row.produtoId, toKgNumber(row._sum.quantidade));
     }
     return result;
   }
 
   async findActiveWithBalance(): Promise<Lote[]> {
-    return this.prisma.lote.findMany({
+    const list = await this.prisma.lote.findMany({
       where: {
         ativo: true,
         quantidade: { gt: 0 },
@@ -187,6 +225,8 @@ export class PrismaBatchRepository implements IBatchRepository {
           },
         },
       } as any,
+      orderBy: { id: 'desc' },
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 }

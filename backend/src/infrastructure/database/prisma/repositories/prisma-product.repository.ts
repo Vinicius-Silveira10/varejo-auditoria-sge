@@ -1,44 +1,65 @@
 import { Injectable } from '@nestjs/common';
+import type { Produto as PrismaProduto } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
-import { IProductRepository } from '../../../../core/interfaces/repositories/i-product.repository';
-import { Produto } from '@prisma/client';
+import {
+  IProductRepository,
+  Produto,
+} from '../../../../core/interfaces/repositories/i-product.repository';
+import { toKgDecimal, toOptionalKgNumber } from '../utils/kg-decimal.util';
 
 @Injectable()
 export class PrismaProductRepository implements IProductRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  private mapToDomain(raw: PrismaProduto): Produto {
+    return {
+      ...raw,
+      estoqueMinimo: toOptionalKgNumber(raw.estoqueMinimo),
+    };
+  }
+
   async create(
     data: Omit<Produto, 'id' | 'custoMedio' | 'ativo' | 'curvaAbc'>,
   ): Promise<Produto> {
-    return this.prisma.produto.create({
-      data,
+    const created = await this.prisma.produto.create({
+      data: {
+        ...data,
+        ...(data.estoqueMinimo !== undefined && data.estoqueMinimo !== null
+          ? { estoqueMinimo: toKgDecimal(data.estoqueMinimo) }
+          : { estoqueMinimo: null }),
+      },
     });
+    return this.mapToDomain(created);
   }
 
   async findById(id: number): Promise<Produto | null> {
-    return this.prisma.produto.findUnique({
+    const found = await this.prisma.produto.findUnique({
       where: { id },
     });
+    return found ? this.mapToDomain(found) : null;
   }
 
   async findBySku(sku: string): Promise<Produto | null> {
-    return this.prisma.produto.findUnique({
+    const found = await this.prisma.produto.findUnique({
       where: { sku },
     });
+    return found ? this.mapToDomain(found) : null;
   }
 
   async updateCustoMedio(id: number, novoCusto: number): Promise<Produto> {
-    return this.prisma.produto.update({
+    const updated = await this.prisma.produto.update({
       where: { id },
       data: { custoMedio: novoCusto },
     });
+    return this.mapToDomain(updated);
   }
 
   async updateCurvaAbc(id: number, curva: string): Promise<Produto> {
-    return this.prisma.produto.update({
+    const updated = await this.prisma.produto.update({
       where: { id },
       data: { curvaAbc: curva },
     });
+    return this.mapToDomain(updated);
   }
 
   async updateCurvaAbcBatch(ids: number[], curva: string): Promise<void> {
@@ -50,17 +71,19 @@ export class PrismaProductRepository implements IProductRepository {
   }
 
   async disable(id: number): Promise<Produto> {
-    return this.prisma.produto.update({
+    const updated = await this.prisma.produto.update({
       where: { id },
       data: { ativo: false },
     });
+    return this.mapToDomain(updated);
   }
 
   async findAll(): Promise<Produto[]> {
-    return this.prisma.produto.findMany({
+    const list = await this.prisma.produto.findMany({
       where: { ativo: true },
       orderBy: { sku: 'asc' },
     });
+    return list.map((item) => this.mapToDomain(item));
   }
 
   async getRupturesKpi(): Promise<{

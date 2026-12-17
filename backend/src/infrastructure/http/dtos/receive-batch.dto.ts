@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  Min,
 } from 'class-validator';
 
 export class ReceiveBatchDto {
@@ -17,8 +18,8 @@ export class ReceiveBatchDto {
   @IsPositive()
   produtoId: number;
 
-  @IsInt()
-  @IsPositive()
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
   quantidade: number;
 
   @IsNumber()

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { PrismaAddressRepository } from './prisma-address.repository';
 import { PrismaService } from '../prisma.service';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -33,7 +34,12 @@ describe('PrismaAddressRepository', () => {
 
     const result = await repository.create(data);
 
-    expect(prismaService.endereco.create).toHaveBeenCalledWith({ data });
+    expect(prismaService.endereco.create).toHaveBeenCalledWith({
+      data: {
+        ...data,
+        capacidade: new Prisma.Decimal(100),
+      },
+    });
     expect(result).toEqual(mockCreated);
   });
 

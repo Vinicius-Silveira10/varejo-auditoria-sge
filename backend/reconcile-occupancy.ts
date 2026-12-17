@@ -29,11 +29,11 @@ async function main() {
       _sum: { quantidade: true }
     });
 
-    const armazenado = movsArmazenagem._sum.quantidade || 0;
-    const expedido = movsExpedicao._sum.quantidade || 0;
+    const armazenado = Number(movsArmazenagem._sum.quantidade || 0);
+    const expedido = Number(movsExpedicao._sum.quantidade || 0);
     const ocupacaoReal = armazenado - expedido;
 
-    if (endereco.ocupado !== ocupacaoReal) {
+    if (Number(endereco.ocupado) !== ocupacaoReal) {
       console.log(`Endereço [${endereco.codigo}] ID: ${endereco.id} | Ocupado Atual: ${endereco.ocupado} | Ocupação Real: ${ocupacaoReal}`);
       divergencias++;
 

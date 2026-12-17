@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaOrderRepository } from './prisma-order.repository';
 import { PrismaService } from '../prisma.service';
@@ -54,8 +55,17 @@ describe('PrismaOrderRepository', () => {
         codigoPedido: 'PED-1001',
         valorTotal: 0,
         status: 'PENDENTE',
+        clienteId: null,
+        destino: null,
         itens: {
-          create: [{ produtoId: 1, quantidadeSolicitada: 5, quantidadeSeparada: 0 }],
+          create: [
+            {
+              produtoId: 1,
+              loteId: null,
+              quantidadeSolicitada: new Prisma.Decimal(5),
+              quantidadeSeparada: new Prisma.Decimal(0),
+            },
+          ],
         },
       },
       include: { itens: true },
