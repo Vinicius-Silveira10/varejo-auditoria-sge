@@ -67,7 +67,7 @@ describe('LoginPage (T-020)', () => {
     ).toBeInTheDocument();
   });
 
-  it('deve realizar submit valido chamando apiFetch, setUser e redirecionando para / sem salvar JWT no localStorage', async () => {
+  it('deve realizar submit valido chamando apiFetch, setUser e redirecionando para /inicio sem salvar JWT no localStorage', async () => {
     const mockUser = {
       id: 1,
       nome: 'Admin Fortal',
@@ -98,7 +98,7 @@ describe('LoginPage (T-020)', () => {
         }),
       });
       expect(setUser).toHaveBeenCalledWith(mockUser);
-      expect(mockPush).toHaveBeenCalledWith('/');
+      expect(mockPush).toHaveBeenCalledWith('/inicio');
     });
 
     expect(toastSpy).toHaveBeenCalledTimes(1);

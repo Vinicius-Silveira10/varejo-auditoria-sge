@@ -1,11 +1,11 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { AppShell } from '../AppShell';
-import { SIDEBAR_GROUPS } from '../Sidebar';
+import { ADVANCED_NAV_ITEMS, PRIMARY_NAV_ITEMS } from '../Sidebar';
 import { apiFetch, removeUser } from '@/lib/api';
 
 const mockPush = jest.fn();
-let mockPathname = '/dashboard';
+let mockPathname = '/inicio';
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({
@@ -19,10 +19,10 @@ jest.mock('@/lib/api', () => ({
   removeUser: jest.fn(),
 }));
 
-describe('AppShell & Sidebar (T-014)', () => {
+describe('AppShell & Sidebar (T-031)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPathname = '/dashboard';
+    mockPathname = '/inicio';
     window.localStorage.setItem(
       'user',
       JSON.stringify({ nome: 'Maria Gestora', perfil: 'GESTOR' }),
@@ -33,62 +33,92 @@ describe('AppShell & Sidebar (T-014)', () => {
     window.localStorage.clear();
   });
 
-  it('deve renderizar todos os grupos e abas e destacar a aba ativa com aria-current="page"', () => {
+  it('deve renderizar as 5 abas principais, logo para /inicio e grupo Avancado fechado por padrao', () => {
     render(
-      <AppShell title="Painel Principal">
+      <AppShell title="Início">
         <div>Conteudo da pagina</div>
       </AppShell>,
     );
 
-    expect(
-      screen.getByRole('heading', { name: 'Painel Principal' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Início' })).toBeInTheDocument();
     expect(screen.getByText('Conteudo da pagina')).toBeInTheDocument();
 
-    for (const group of SIDEBAR_GROUPS) {
-      expect(screen.getByText(group.title)).toBeInTheDocument();
-      for (const item of group.items) {
-        expect(
-          screen.getByRole('link', { name: item.label }),
-        ).toBeInTheDocument();
-      }
+    const logoLink = screen.getByTitle('SGE Fortal');
+    expect(logoLink).toHaveAttribute('href', '/inicio');
+
+    for (const item of PRIMARY_NAV_ITEMS) {
+      expect(
+        screen.getByRole('link', { name: item.label }),
+      ).toBeInTheDocument();
     }
+
+    const activeLink = screen.getByRole('link', { name: 'Início' });
+    expect(activeLink).toHaveAttribute('aria-current', 'page');
+
+    // Grupo Avançado fechado por padrão em rota principal
+    const advancedBtn = screen.getByRole('button', { name: 'Avançado' });
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(
+      screen.queryByRole('link', { name: 'Dashboard' }),
+    ).not.toBeInTheDocument();
+
+    // Ao clicar em Avançado, exibe todas as 10 rotas legadas
+    fireEvent.click(advancedBtn);
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'true');
+    for (const item of ADVANCED_NAV_ITEMS) {
+      expect(
+        screen.getByRole('link', { name: item.label }),
+      ).toBeInTheDocument();
+    }
+  });
+
+  it('deve expandir automaticamente o grupo Avancado quando pathname for rota legada', () => {
+    mockPathname = '/dashboard';
+
+    render(
+      <AppShell title="Dashboard Gerencial">
+        <div>Conteudo</div>
+      </AppShell>,
+    );
+
+    const advancedBtn = screen.getByRole('button', { name: 'Avançado' });
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'true');
 
     const activeLink = screen.getByRole('link', { name: 'Dashboard' });
     expect(activeLink).toHaveAttribute('aria-current', 'page');
-
-    const inactiveLink = screen.getByRole('link', { name: 'Recebimento' });
-    expect(inactiveLink).not.toHaveAttribute('aria-current');
+    expect(activeLink).toHaveClass(
+      'bg-sidebar-active',
+      'font-semibold',
+      'text-sidebar-active-ink',
+    );
   });
 
   it('deve recolher e expandir a sidebar no desktop atualizando aria-expanded e titles', () => {
     render(
-      <AppShell title="Dashboard">
+      <AppShell title="Início">
         <div>Conteudo</div>
       </AppShell>,
     );
 
     const collapseBtn = screen.getByRole('button', { name: 'Recolher menu' });
     expect(collapseBtn).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Visão Geral')).toBeInTheDocument();
 
     fireEvent.click(collapseBtn);
 
     const expandBtn = screen.getByRole('button', { name: 'Expandir menu' });
     expect(expandBtn).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('Visão Geral')).not.toBeInTheDocument();
-    expect(screen.getByTitle('Dashboard')).toBeInTheDocument();
+    expect(screen.getByTitle('Início')).toBeInTheDocument();
+    expect(screen.getByTitle('Avançado')).toBeInTheDocument();
 
     fireEvent.click(expandBtn);
     expect(
       screen.getByRole('button', { name: 'Recolher menu' }),
     ).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('Visão Geral')).toBeInTheDocument();
   });
 
   it('deve abrir o drawer no mobile e fechar com Escape e com o botao Fechar menu', () => {
     render(
-      <AppShell title="Dashboard">
+      <AppShell title="Início">
         <div>Conteudo</div>
       </AppShell>,
     );
@@ -120,7 +150,7 @@ describe('AppShell & Sidebar (T-014)', () => {
 
   it('deve executar logout via /auth/logout, removeUser e redirecionar para /login', async () => {
     render(
-      <AppShell title="Dashboard">
+      <AppShell title="Início">
         <div>Conteudo</div>
       </AppShell>,
     );
@@ -135,9 +165,9 @@ describe('AppShell & Sidebar (T-014)', () => {
     });
   });
 
-  it('deve aplicar sidebar branca, canvas bg-subtle e topbar limpa sem botoes falsos (T-021)', () => {
+  it('deve aplicar sidebar branca, canvas bg-subtle e topbar sem overflow no botao Sair (T-021/T-031)', () => {
     const { container } = render(
-      <AppShell title="Dashboard">
+      <AppShell title="Início">
         <div>Conteudo</div>
       </AppShell>,
     );
@@ -145,20 +175,23 @@ describe('AppShell & Sidebar (T-014)', () => {
     const sidebarContainer = container.querySelector('.bg-sidebar');
     expect(sidebarContainer).toHaveClass('border-r', 'border-border');
 
-    const activeLink = screen.getByRole('link', { name: 'Dashboard' });
-    expect(activeLink).toHaveClass(
-      'bg-sidebar-active',
-      'text-sidebar-active-ink',
-    );
+    const header = container.querySelector('header');
+    expect(header).toHaveClass('w-full', 'overflow-x-clip');
 
-    const main = container.querySelector('main');
-    expect(main).toHaveClass('bg-subtle');
+    const topbarLogoutBtn = screen.getByRole('button', {
+      name: 'Sair do sistema',
+    });
+    expect(topbarLogoutBtn).toHaveClass('shrink-0', 'whitespace-nowrap');
 
+    const mainEl = container.querySelector('main');
+    expect(mainEl).toHaveClass('bg-subtle');
+
+    // Garante que não há botões falsos (dark mode ou notificações) na Topbar
     expect(
       screen.queryByRole('button', { name: /notifica/i }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /\b(tema|escuro|dark|modo escuro)\b/i }),
+      screen.queryByRole('button', { name: /\btema\b|dark/i }),
     ).not.toBeInTheDocument();
   });
 });

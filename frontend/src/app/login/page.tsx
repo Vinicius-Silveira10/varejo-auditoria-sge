@@ -77,7 +77,7 @@ export default function LoginPage() {
         }),
       );
 
-      router.push('/');
+      router.push('/inicio');
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Erro ao realizar login.';

@@ -8,16 +8,22 @@ import {
   ArrowLeftRight,
   Box,
   Boxes,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  FolderOpen,
+  Home,
   LayoutDashboard,
   LogOut,
   MapPin,
   PackageCheck,
+  PackageMinus,
+  PackagePlus,
   ShieldCheck,
   SlidersHorizontal,
   Truck,
+  Warehouse,
   X,
 } from 'lucide-react';
 
@@ -32,40 +38,39 @@ export interface NavGroup {
   items: NavItem[];
 }
 
+export const PRIMARY_NAV_ITEMS: NavItem[] = [
+  { label: 'Início', href: '/inicio', icon: Home },
+  { label: 'Entradas', href: '/entradas', icon: PackagePlus },
+  { label: 'Saídas', href: '/saidas', icon: PackageMinus },
+  { label: 'Estoque', href: '/estoque', icon: Warehouse },
+  { label: 'Cadastros', href: '/cadastros', icon: FolderOpen },
+];
+
+export const ADVANCED_NAV_ITEMS: NavItem[] = [
+  { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
+  { label: 'Recebimento', href: '/', icon: PackageCheck },
+  { label: 'Armazenagem', href: '/putaway', icon: ArchiveRestore },
+  { label: 'Expedição', href: '/picking', icon: Truck },
+  { label: 'Movimentações', href: '/movements', icon: ArrowLeftRight },
+  { label: 'Produtos & Lotes', href: '/products', icon: Boxes },
+  { label: 'Endereços', href: '/addresses', icon: MapPin },
+  { label: 'Inventário', href: '/inventory', icon: ClipboardCheck },
+  {
+    label: 'Ajustes & Aprovações',
+    href: '/adjustments',
+    icon: SlidersHorizontal,
+  },
+  { label: 'Auditoria & Relatórios', href: '/audit', icon: ShieldCheck },
+];
+
 export const SIDEBAR_GROUPS: NavGroup[] = [
   {
-    title: 'Visão Geral',
-    items: [
-      { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-    ],
+    title: 'Principal',
+    items: PRIMARY_NAV_ITEMS,
   },
   {
-    title: 'Operação',
-    items: [
-      { label: 'Recebimento', href: '/', icon: PackageCheck },
-      { label: 'Armazenagem', href: '/putaway', icon: ArchiveRestore },
-      { label: 'Expedição', href: '/picking', icon: Truck },
-      { label: 'Movimentações', href: '/movements', icon: ArrowLeftRight },
-    ],
-  },
-  {
-    title: 'Catálogo & Estoque',
-    items: [
-      { label: 'Produtos & Lotes', href: '/products', icon: Boxes },
-      { label: 'Endereços', href: '/addresses', icon: MapPin },
-    ],
-  },
-  {
-    title: 'Controle & Auditoria',
-    items: [
-      { label: 'Inventário', href: '/inventory', icon: ClipboardCheck },
-      {
-        label: 'Ajustes & Aprovações',
-        href: '/adjustments',
-        icon: SlidersHorizontal,
-      },
-      { label: 'Auditoria & Relatórios', href: '/audit', icon: ShieldCheck },
-    ],
+    title: 'Avançado',
+    items: ADVANCED_NAV_ITEMS,
   },
 ];
 
@@ -91,6 +96,10 @@ function isItemActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function isAdvancedRoute(pathname: string): boolean {
+  return ADVANCED_NAV_ITEMS.some((item) => isItemActive(pathname, item.href));
+}
+
 export function Sidebar({
   user,
   collapsed,
@@ -99,7 +108,20 @@ export function Sidebar({
   onCloseMobile,
   onLogout,
 }: SidebarProps) {
-  const pathname = usePathname() ?? '/';
+  const pathname = usePathname() ?? '/inicio';
+  const [advancedOverride, setAdvancedOverride] = React.useState<{
+    pathname: string;
+    open: boolean;
+  } | null>(null);
+
+  const advancedOpen =
+    advancedOverride?.pathname === pathname
+      ? advancedOverride.open
+      : isAdvancedRoute(pathname);
+
+  const handleToggleAdvanced = () => {
+    setAdvancedOverride({ pathname, open: !advancedOpen });
+  };
 
   React.useEffect(() => {
     if (!mobileOpen) return;
@@ -112,15 +134,57 @@ export function Sidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileOpen, onCloseMobile]);
 
+  const renderNavItem = (
+    item: NavItem,
+    showLabels: boolean,
+    isMobileDrawer: boolean,
+  ) => {
+    const active = isItemActive(pathname, item.href);
+    const Icon = item.icon;
+    return (
+      <li key={item.href}>
+        <Link
+          href={item.href}
+          onClick={isMobileDrawer ? onCloseMobile : undefined}
+          aria-current={active ? 'page' : undefined}
+          aria-label={!showLabels ? item.label : undefined}
+          title={!showLabels ? item.label : undefined}
+          className={[
+            'relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+            active
+              ? 'bg-sidebar-active font-semibold text-sidebar-active-ink'
+              : 'text-sidebar-ink hover:bg-sidebar-hover hover:text-ink',
+            !showLabels ? 'justify-center px-2' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {active && (
+            <span
+              aria-hidden="true"
+              className="absolute inset-y-1.5 left-0 w-1 rounded-r bg-sidebar-active-ink"
+            />
+          )}
+          <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+          {showLabels && <span className="truncate">{item.label}</span>}
+        </Link>
+      </li>
+    );
+  };
+
   const renderNavContent = (isMobileDrawer: boolean) => {
     const showLabels = isMobileDrawer || !collapsed;
+    const advancedListId = isMobileDrawer
+      ? 'sidebar-advanced-nav-mobile'
+      : 'sidebar-advanced-nav-desktop';
 
     return (
       <div className="flex h-full flex-col border-r border-border bg-sidebar text-sidebar-ink">
         {/* Topo da Sidebar */}
         <div className="flex h-14 items-center justify-between border-b border-border px-3">
           <Link
-            href="/"
+            href="/inicio"
             onClick={isMobileDrawer ? onCloseMobile : undefined}
             className={[
               'flex items-center gap-2.5 overflow-hidden rounded-lg px-1.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
@@ -152,57 +216,58 @@ export function Sidebar({
           )}
         </div>
 
-        {/* Navegação agrupada */}
+        {/* Navegação principal (5 abas) + grupo recolhível Avançado */}
         <nav
           aria-label="Navegação principal"
-          className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4"
+          className="flex-1 space-y-4 overflow-y-auto px-2.5 py-4"
         >
-          {SIDEBAR_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-1">
-              {showLabels && (
-                <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">
-                  {group.title}
-                </p>
+          <ul className="space-y-1">
+            {PRIMARY_NAV_ITEMS.map((item) =>
+              renderNavItem(item, showLabels, isMobileDrawer),
+            )}
+          </ul>
+
+          <div className="border-t border-border pt-3">
+            <button
+              type="button"
+              onClick={handleToggleAdvanced}
+              aria-expanded={advancedOpen}
+              aria-controls={advancedListId}
+              aria-label={!showLabels ? 'Avançado' : undefined}
+              title={!showLabels ? 'Avançado' : undefined}
+              className={[
+                'flex min-h-11 w-full items-center rounded-lg px-3 py-2 text-xs font-semibold uppercase tracking-wider text-sidebar-muted transition-colors cursor-pointer',
+                'hover:bg-sidebar-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
+                showLabels ? 'justify-between gap-2' : 'justify-center px-2',
+              ].join(' ')}
+            >
+              {showLabels ? (
+                <>
+                  <span className="truncate">Avançado</span>
+                  <ChevronDown
+                    className={[
+                      'h-4 w-4 shrink-0 transition-transform duration-150',
+                      advancedOpen ? 'rotate-180' : '',
+                    ].join(' ')}
+                    aria-hidden="true"
+                  />
+                </>
+              ) : (
+                <SlidersHorizontal
+                  className="h-5 w-5 shrink-0"
+                  aria-hidden="true"
+                />
               )}
-              <ul className="space-y-1">
-                {group.items.map((item) => {
-                  const active = isItemActive(pathname, item.href);
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        onClick={isMobileDrawer ? onCloseMobile : undefined}
-                        aria-current={active ? 'page' : undefined}
-                        title={!showLabels ? item.label : undefined}
-                        className={[
-                          'relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
-                          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
-                          active
-                            ? 'bg-sidebar-active font-semibold text-sidebar-active-ink'
-                            : 'text-sidebar-ink hover:bg-sidebar-hover hover:text-ink',
-                          !showLabels ? 'justify-center px-2' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                      >
-                        {active && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute inset-y-1.5 left-0 w-1 rounded-r bg-sidebar-active-ink"
-                          />
-                        )}
-                        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-                        {showLabels && (
-                          <span className="truncate">{item.label}</span>
-                        )}
-                      </Link>
-                    </li>
-                  );
-                })}
+            </button>
+
+            {advancedOpen && (
+              <ul id={advancedListId} className="mt-1 space-y-1">
+                {ADVANCED_NAV_ITEMS.map((item) =>
+                  renderNavItem(item, showLabels, isMobileDrawer),
+                )}
               </ul>
-            </div>
-          ))}
+            )}
+          </div>
         </nav>
 
         {/* Rodapé do usuário + Sair + Recolher */}
@@ -223,6 +288,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={onLogout}
+            aria-label={!showLabels ? 'Sair' : undefined}
             title={!showLabels ? 'Sair' : undefined}
             className={[
               'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-sidebar-muted transition-colors cursor-pointer',
