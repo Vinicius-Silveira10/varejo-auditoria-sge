@@ -37,6 +37,7 @@ model Produto {
   custoMedio Float   @default(0.0) // Atualizado no Recebimento (RN-CST-001)
   ativo      Boolean @default(true) // Soft delete (RN-TRV-003)
   curvaAbc   String  @default("C") // Classificação ABC de giro (valores A, B, C) (GAP-008)
+  estoqueMinimo Decimal? @db.Decimal(12, 3)
 
   lotes Lote[]
   logsCusto LogCusto[]
@@ -67,7 +68,7 @@ model ItemNfe {
   notaFiscalId   Int
   produtoSku     String // SKU/EAN do item conforme NF-e
   descricaoNfe   String // Descrição do produto na NF-e
-  quantidade     Int
+  quantidade     Decimal @db.Decimal(12, 3)
   valorUnitario  Float
   valorTotal     Float
 
@@ -80,7 +81,7 @@ model Lote {
   id           Int       @id @default(autoincrement())
   numeroLote   String
   produtoId    Int
-  quantidade   Int       @default(0) // Central de saldo
+  quantidade   Decimal   @default(0) @db.Decimal(12, 3) // Central de saldo
   validade     DateTime?
   ativo        Boolean   @default(true) // Soft delete
   emInventario Boolean   @default(false) // RN-INV-006: Bloqueio logico
@@ -92,6 +93,7 @@ model Lote {
   movimentacoes Movimentacao[]
   ajustes       AjusteEstoque[]
   contagens     ContagemInventario[]
+  itensPedido   ItemPedido[]
 
   @@index([produtoId, ativo, emInventario, validade])
   @@index([notaFiscalId])
@@ -104,8 +106,8 @@ model Endereco {
   codigo     String  @unique // ex: A-01-01
   zona       String
   tipoZona   String  @default("SECO") // 'SECO', 'REFRIGERADO', 'CONGELADO' (RN-ARM-003)
-  capacidade Int
-  ocupado    Int     @default(0)
+  capacidade Decimal @db.Decimal(12, 3)
+  ocupado    Decimal @default(0) @db.Decimal(12, 3)
   ativo      Boolean @default(true)
   bloqueado  Boolean @default(false)
 
@@ -119,19 +121,21 @@ model Movimentacao {
   id                Int      @id @default(autoincrement())
   tipo              String // 'ENTRADA', 'SAIDA', 'AJUSTE', 'INVENTARIO'
   loteId            Int
-  quantidade        Int
+  quantidade        Decimal  @db.Decimal(12, 3)
   motivo            String?
   enderecoOrigemId  Int?
   enderecoDestinoId Int?
+  pedidoId          Int?
   usuarioId         Int
   criadoEm          DateTime @default(now()) // Carimbo de tempo NTP (RN-TRV-005)
   hash              String
   previousHash      String?
 
-  lote            Lote      @relation(fields: [loteId], references: [id])
-  enderecoOrigem  Endereco? @relation("EnderecoOrigem", fields: [enderecoOrigemId], references: [id])
-  enderecoDestino Endereco? @relation("EnderecoDestino", fields: [enderecoDestinoId], references: [id])
-  usuario         Usuario   @relation(fields: [usuarioId], references: [id])
+  lote            Lote             @relation(fields: [loteId], references: [id])
+  enderecoOrigem  Endereco?        @relation("EnderecoOrigem", fields: [enderecoOrigemId], references: [id])
+  enderecoDestino Endereco?        @relation("EnderecoDestino", fields: [enderecoDestinoId], references: [id])
+  pedido          PedidoExpedicao? @relation(fields: [pedidoId], references: [id])
+  usuario         Usuario          @relation(fields: [usuarioId], references: [id])
 
   @@index([loteId, tipo])
   @@index([loteId, criadoEm])
@@ -139,16 +143,17 @@ model Movimentacao {
   @@index([criadoEm])
   @@index([enderecoOrigemId])
   @@index([enderecoDestinoId])
+  @@index([pedidoId])
   @@index([usuarioId])
 }
 
 model AjusteEstoque {
   id              Int      @id @default(autoincrement())
   loteId          Int
-  quantidadeDelta Int
+  quantidadeDelta Decimal  @db.Decimal(12, 3)
   motivo          String
   valorDelta      Float    @default(0.0)
-  saldoTeorico    Int
+  saldoTeorico    Decimal  @db.Decimal(12, 3)
   statusAprovacao StatusAprovacao @default(PENDENTE) // 'PENDENTE', 'APROVADO', 'REJEITADO'
   solicitanteId   Int
   aprovadorId     Int?
@@ -170,8 +175,8 @@ model LogCusto {
   produtoId          Int
   custoAnterior      Float
   custoNovo          Float
-  quantidadeAnterior Int
-  quantidadeNova     Int
+  quantidadeAnterior Decimal  @db.Decimal(12, 3)
+  quantidadeNova     Decimal  @db.Decimal(12, 3)
   motivo             String?
   criadoEm           DateTime @default(now())
   hash               String
@@ -186,8 +191,8 @@ model LogCusto {
 model ContagemInventario {
   id                Int      @id @default(autoincrement())
   loteId            Int
-  quantidadeFisica  Int?
-  quantidadeTeorica Int
+  quantidadeFisica  Decimal? @db.Decimal(12, 3)
+  quantidadeTeorica Decimal  @db.Decimal(12, 3)
   status            StatusContagem @default(PENDENTE) // 'PENDENTE', 'CONCLUIDO', 'DIVERGENTE', 'AJUSTADO'
   usuarioId         Int
   criadoEm          DateTime @default(now())
@@ -201,21 +206,41 @@ model ContagemInventario {
   @@index([usuarioId])
 }
 
+model Cliente {
+  id        Int      @id @default(autoincrement())
+  nome      String
+  documento String?  @unique
+  telefone  String?
+  email     String?
+  cidade    String?
+  ativo     Boolean  @default(true)
+  criadoEm  DateTime @default(now())
+
+  pedidos PedidoExpedicao[]
+
+  @@index([ativo, nome])
+}
+
 model PedidoExpedicao {
   id            Int      @id @default(autoincrement())
   codigoPedido  String   @unique // Código do ERP ou sistema externo
   status        StatusPedido @default(PENDENTE) // 'PENDENTE', 'SEPARACAO', 'CONFERIDO', 'EXPEDIDO'
   valorTotal    Float    @default(0.0) // Usado para RN-EXP-003
+  clienteId     Int?
+  destino       String?
   conferente1Id Int?
   conferente2Id Int?
   criadoEm      DateTime @default(now())
   atualizadoEm  DateTime @updatedAt
 
-  itens       ItemPedido[]
-  conferente1 Usuario?     @relation("ConferenteUm", fields: [conferente1Id], references: [id])
-  conferente2 Usuario?     @relation("ConferenteDois", fields: [conferente2Id], references: [id])
+  cliente       Cliente?       @relation(fields: [clienteId], references: [id])
+  itens         ItemPedido[]
+  movimentacoes Movimentacao[]
+  conferente1   Usuario?       @relation("ConferenteUm", fields: [conferente1Id], references: [id])
+  conferente2   Usuario?       @relation("ConferenteDois", fields: [conferente2Id], references: [id])
 
   @@index([status, criadoEm])
+  @@index([clienteId])
   @@index([conferente1Id])
   @@index([conferente2Id])
 }
@@ -224,14 +249,17 @@ model ItemPedido {
   id                   Int      @id @default(autoincrement())
   pedidoId             Int
   produtoId            Int
-  quantidadeSolicitada Int
-  quantidadeSeparada   Int      @default(0) // Preenchido durante o picking
+  loteId               Int?
+  quantidadeSolicitada Decimal  @db.Decimal(12, 3)
+  quantidadeSeparada   Decimal  @default(0) @db.Decimal(12, 3) // Preenchido durante o picking
 
   pedido  PedidoExpedicao @relation(fields: [pedidoId], references: [id])
   produto Produto         @relation(fields: [produtoId], references: [id])
+  lote    Lote?           @relation(fields: [loteId], references: [id])
 
   @@index([pedidoId])
   @@index([produtoId])
+  @@index([loteId])
 }
 
 // BUG-007 FIX: Tabela para gerenciar o hash da ponta da cadeia de auditoria de forma atômica.
