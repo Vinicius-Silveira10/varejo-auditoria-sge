@@ -48,6 +48,11 @@ export class VerifyAuditChainUseCase {
       void criadoEm;
       void atualizadoEm;
 
+      // Guarda defensiva T-027: omite pedidoId quando null/undefined para compatibilidade SHA-256
+      if (payload.pedidoId === null || payload.pedidoId === undefined) {
+        delete payload.pedidoId;
+      }
+
       const recalculatedHash = this.hashService.generateHash(
         payload,
         expectedPreviousHash,

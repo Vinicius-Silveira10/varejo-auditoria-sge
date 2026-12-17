@@ -179,4 +179,42 @@ describe('VerifyAuditChainUseCase', () => {
     );
     expect(result.falhas[0].previousHashEsperado).toBe(records[999].hash);
   });
+
+  it('T-027: deve omitir defensivamente pedidoId quando null/undefined e preservar quando preenchido na verificacao SHA-256', async () => {
+    const payloadLegado = { tipo: 'ENTRADA', loteId: 1, quantidade: 12.5 };
+    const hash1 = hashService.generateHash(payloadLegado, null);
+
+    const payloadComPedido = {
+      tipo: 'EXPEDICAO',
+      loteId: 1,
+      quantidade: 1.375,
+      pedidoId: 42,
+    };
+    const hash2 = hashService.generateHash(payloadComPedido, hash1);
+
+    const records = [
+      {
+        id: 1,
+        ...payloadLegado,
+        pedidoId: null, // vindo sem passar pelo mapToDomain
+        hash: hash1,
+        previousHash: null,
+      },
+      {
+        id: 2,
+        ...payloadComPedido,
+        hash: hash2,
+        previousHash: hash1,
+      },
+    ];
+
+    const result = await useCase.verify('Movimentacao', {
+      countAll: jest.fn().mockResolvedValue(records.length),
+      findPaginatedOrdered: jest.fn().mockResolvedValue(records),
+    });
+
+    expect(result.integridadeOk).toBe(true);
+    expect(result.totalRegistros).toBe(2);
+    expect(result.falhas).toHaveLength(0);
+  });
 });

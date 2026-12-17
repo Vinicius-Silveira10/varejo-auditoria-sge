@@ -95,4 +95,62 @@ describe('ParseNfeXmlService & ProcessNfeDto (Hardening XML T-013)', () => {
 
     expect(errors).toHaveLength(0);
   });
+
+  it('T-027: deve preservar quantidades decimais (qCom) em kg (12.500, 0.250, 1.375) e tratar qCom invalido como 0', () => {
+    const chave = '3'.repeat(44);
+    const xmlDecimal = `<?xml version="1.0" encoding="UTF-8"?>
+<nfeProc>
+  <NFe>
+    <infNFe Id="NFe${chave}">
+      <ide><nNF>456</nNF><serie>1</serie><dhEmi>2026-12-17T10:00:00Z</dhEmi></ide>
+      <emit><CNPJ>12345678000199</CNPJ></emit>
+      <det>
+        <prod>
+          <cProd>PIG-001</cProd>
+          <xProd>Pigmento Azul 12.5kg</xProd>
+          <qCom>12.500</qCom>
+          <vUnCom>40.00</vUnCom>
+          <vProd>500.00</vProd>
+        </prod>
+      </det>
+      <det>
+        <prod>
+          <cProd>PIG-002</cProd>
+          <xProd>Pigmento Amarelo 0.25kg</xProd>
+          <qCom>0.250</qCom>
+          <vUnCom>80.00</vUnCom>
+          <vProd>20.00</vProd>
+        </prod>
+      </det>
+      <det>
+        <prod>
+          <cProd>PIG-003</cProd>
+          <xProd>Pigmento Vermelho 1.375kg</xProd>
+          <qCom>1.375</qCom>
+          <vUnCom>100.00</vUnCom>
+          <vProd>137.50</vProd>
+        </prod>
+      </det>
+      <det>
+        <prod>
+          <cProd>PIG-ERR</cProd>
+          <xProd>Pigmento qCom invalido</xProd>
+          <qCom>abc</qCom>
+          <vUnCom>10.00</vUnCom>
+          <vProd>0.00</vProd>
+        </prod>
+      </det>
+      <total><ICMSTot><vNF>657.50</vNF></ICMSTot></total>
+    </infNFe>
+  </NFe>
+</nfeProc>`;
+
+    const result = service.parse(xmlDecimal);
+
+    expect(result.itens).toHaveLength(4);
+    expect(result.itens[0].quantidade).toBe(12.5);
+    expect(result.itens[1].quantidade).toBe(0.25);
+    expect(result.itens[2].quantidade).toBe(1.375);
+    expect(result.itens[3].quantidade).toBe(0);
+  });
 });

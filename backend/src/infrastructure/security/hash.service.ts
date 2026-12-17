@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import * as crypto from 'crypto';
+import { roundKg } from '../../core/domain/utils/quantity.util';
 
 @Injectable()
 export class HashService {
@@ -20,7 +21,7 @@ export class HashService {
   /**
    * Sorts object keys recursively to ensure deterministic JSON stringification.
    */
-  private sortKeys(obj: any): any {
+  private sortKeys(obj: unknown): unknown {
     if (obj === null || typeof obj !== 'object') {
       return obj;
     }
@@ -29,10 +30,19 @@ export class HashService {
       return obj.map((item) => this.sortKeys(item));
     }
 
-    return Object.keys(obj)
+    // Guarda defensiva para Prisma.Decimal (possui método toNumber())
+    if (
+      'toNumber' in obj &&
+      typeof (obj as { toNumber?: unknown }).toNumber === 'function'
+    ) {
+      return roundKg((obj as { toNumber: () => number }).toNumber());
+    }
+
+    const record = obj as Record<string, unknown>;
+    return Object.keys(record)
       .sort()
-      .reduce((result: any, key) => {
-        result[key] = this.sortKeys(obj[key]);
+      .reduce<Record<string, unknown>>((result, key) => {
+        result[key] = this.sortKeys(record[key]);
         return result;
       }, {});
   }

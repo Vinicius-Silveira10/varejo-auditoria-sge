@@ -1,5 +1,6 @@
 import { XMLParser } from 'fast-xml-parser';
 import { BadRequestException } from '@nestjs/common';
+import { roundKg } from '../../domain/utils/quantity.util';
 
 export const MAX_NFE_XML_LENGTH = 2 * 1024 * 1024;
 
@@ -112,10 +113,13 @@ export class ParseNfeXmlService {
         }
       }
 
+      const parsedQCom = parseFloat(String(prod.qCom ?? '0'));
+      const quantidade = Number.isNaN(parsedQCom) ? 0 : roundKg(parsedQCom);
+
       return {
         sku: String(prod.cProd || ''),
         descricao: String(prod.xProd || ''),
-        quantidade: parseInt(String(prod.qCom || '0'), 10),
+        quantidade,
         valorUnitario: parseFloat(String(prod.vUnCom || '0')),
         valorTotal: parseFloat(String(prod.vProd || '0')),
         validade,
