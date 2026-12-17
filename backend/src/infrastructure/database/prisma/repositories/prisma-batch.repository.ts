@@ -2,10 +2,13 @@ import { Injectable } from '@nestjs/common';
 import type {
   Lote as PrismaLote,
   Movimentacao as PrismaMovimentacao,
+  Prisma,
 } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
+  BatchWithProduct,
   IBatchRepository,
+  ListBatchesFilter,
   Lote,
 } from '../../../../core/interfaces/repositories/i-batch.repository';
 import { DomainException } from '../../../../core/exceptions/domain.exception';
@@ -228,5 +231,70 @@ export class PrismaBatchRepository implements IBatchRepository {
       orderBy: { id: 'desc' },
     });
     return list.map((item) => this.mapToDomain(item));
+  }
+
+  async findPaginated(
+    filter: ListBatchesFilter,
+  ): Promise<{ data: BatchWithProduct[]; total: number }> {
+    const safePage = Math.max(1, filter.page);
+    const safeLimit = Math.min(Math.max(1, filter.limit), 100);
+    const skip = (safePage - 1) * safeLimit;
+    const trimmedSearch = filter.search?.trim();
+
+    const where: Prisma.LoteWhereInput = {
+      ...(filter.produtoId !== undefined ? { produtoId: filter.produtoId } : {}),
+      ...(filter.onlyAvailable
+        ? { ativo: true, quantidade: { gt: 0 } }
+        : {}),
+      ...(trimmedSearch
+        ? {
+            OR: [
+              { numeroLote: { contains: trimmedSearch, mode: 'insensitive' } },
+              {
+                produto: {
+                  sku: { contains: trimmedSearch, mode: 'insensitive' },
+                },
+              },
+              {
+                produto: {
+                  descricao: { contains: trimmedSearch, mode: 'insensitive' },
+                },
+              },
+            ],
+          }
+        : {}),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.lote.findMany({
+        where,
+        include: {
+          produto: {
+            select: {
+              id: true,
+              sku: true,
+              descricao: true,
+              categoria: true,
+              tipoZonaRequerida: true,
+            },
+          },
+        },
+        orderBy: [{ validade: 'asc' }, { id: 'desc' }],
+        skip,
+        take: safeLimit,
+      }),
+      this.prisma.lote.count({ where }),
+    ]);
+
+    return {
+      data: items.map((item) => {
+        const { produto, ...loteRaw } = item;
+        return {
+          ...this.mapToDomain(loteRaw),
+          produto,
+        };
+      }),
+      total,
+    };
   }
 }

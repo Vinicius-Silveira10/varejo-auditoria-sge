@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { Endereco as PrismaEndereco } from '@prisma/client';
+import type { Endereco as PrismaEndereco, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   Endereco,
   IAddressRepository,
+  ListAddressesFilter,
 } from '../../../../core/interfaces/repositories/i-address.repository';
 import { DomainException } from '../../../../core/exceptions/domain.exception';
 import { toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
@@ -114,6 +115,42 @@ export class PrismaAddressRepository implements IAddressRepository {
       where: { ativo: true },
     });
     return list.map((item) => this.mapToDomain(item));
+  }
+
+  async findPaginated(
+    filter: ListAddressesFilter,
+  ): Promise<{ data: Endereco[]; total: number }> {
+    const safePage = Math.max(1, filter.page);
+    const safeLimit = Math.min(Math.max(1, filter.limit), 100);
+    const skip = (safePage - 1) * safeLimit;
+    const trimmedSearch = filter.search?.trim();
+
+    const where: Prisma.EnderecoWhereInput = {
+      ...(filter.ativo !== undefined ? { ativo: filter.ativo } : {}),
+      ...(trimmedSearch
+        ? {
+            OR: [
+              { codigo: { contains: trimmedSearch, mode: 'insensitive' } },
+              { zona: { contains: trimmedSearch, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.endereco.findMany({
+        where,
+        orderBy: [{ ativo: 'desc' }, { codigo: 'asc' }],
+        skip,
+        take: safeLimit,
+      }),
+      this.prisma.endereco.count({ where }),
+    ]);
+
+    return {
+      data: items.map((item) => this.mapToDomain(item)),
+      total,
+    };
   }
 
   async aggregateOccupationByZone(): Promise<

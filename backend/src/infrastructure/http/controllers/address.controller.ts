@@ -28,6 +28,7 @@ import { RegisterAddressDto } from '../dtos/register-address.dto';
 import { SuggestPutawayUseCase } from '../../../core/use-cases/address/suggest-putaway.use-case';
 import { ExecutePutawayUseCase } from '../../../core/use-cases/address/execute-putaway.use-case';
 import { GetAddressCapacityAlertsUseCase } from '../../../core/use-cases/address/get-address-capacity-alerts.use-case';
+import { ListAddressesUseCase } from '../../../core/use-cases/address/list-addresses.use-case';
 import { Roles, Role } from '../../security/roles.decorator';
 import { getErrorMessage } from '../utils/error.util';
 
@@ -43,7 +44,37 @@ export class AddressController {
     private readonly suggestPutawayUseCase: SuggestPutawayUseCase,
     private readonly executePutawayUseCase: ExecutePutawayUseCase,
     private readonly getAddressCapacityAlertsUseCase: GetAddressCapacityAlertsUseCase,
+    private readonly listAddressesUseCase: ListAddressesUseCase,
   ) {}
+
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
+  @Get()
+  @ApiOperation({
+    summary: 'Listar endereços com capacidade, ocupado e disponível em kg',
+  })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'ativo', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiResponse({ status: 200, description: 'Endereços listados com sucesso.' })
+  async listAddresses(
+    @Query('search') search?: string,
+    @Query('ativo') ativo?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? parseInt(page, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    const ativoFilter =
+      ativo === 'false' ? false : ativo === 'all' ? undefined : true;
+
+    return this.listAddressesUseCase.execute({
+      search,
+      ativo: ativoFilter,
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+  }
 
   @Roles(Role.GESTOR, Role.ADMIN)
   @Get('alerts/capacity')

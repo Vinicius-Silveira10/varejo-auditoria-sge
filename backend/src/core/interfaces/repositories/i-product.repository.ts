@@ -11,6 +11,13 @@ export interface Produto {
   estoqueMinimo?: number | null;
 }
 
+export interface ListProductsFilter {
+  search?: string;
+  ativo?: boolean;
+  page: number;
+  limit: number;
+}
+
 export interface IProductRepository {
   create(
     data: Omit<Produto, 'id' | 'custoMedio' | 'ativo' | 'curvaAbc'>,
@@ -22,6 +29,9 @@ export interface IProductRepository {
   updateCurvaAbcBatch?(ids: number[], curva: string): Promise<void>;
   disable(id: number): Promise<Produto>;
   findAll(): Promise<Produto[]>;
+  findPaginated?(
+    filter: ListProductsFilter,
+  ): Promise<{ data: Produto[]; total: number }>;
   getRupturesKpi(): Promise<{
     totalCurvaA: number;
     rupturasCurvaA: number;

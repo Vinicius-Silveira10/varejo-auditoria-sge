@@ -10,6 +10,26 @@ export interface Lote {
   evidenciaUrl: string | null;
 }
 
+export interface BatchProductSummary {
+  id: number;
+  sku: string;
+  descricao: string;
+  categoria: string;
+  tipoZonaRequerida: string;
+}
+
+export interface BatchWithProduct extends Lote {
+  produto?: BatchProductSummary;
+}
+
+export interface ListBatchesFilter {
+  produtoId?: number;
+  search?: string;
+  onlyAvailable?: boolean;
+  page: number;
+  limit: number;
+}
+
 export interface IBatchRepository {
   create(data: Omit<Lote, 'id'>): Promise<Lote>;
   findById(id: number): Promise<Lote | null>;
@@ -27,4 +47,7 @@ export interface IBatchRepository {
   findActiveWithBalance(): Promise<Lote[]>;
   findByNumeroLote(numeroLote: string): Promise<Lote | null>;
   sumAvailableQuantitiesByProduct?(): Promise<Map<number, number>>;
+  findPaginated?(
+    filter: ListBatchesFilter,
+  ): Promise<{ data: BatchWithProduct[]; total: number }>;
 }

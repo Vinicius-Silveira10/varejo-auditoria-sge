@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MovementController } from './controllers/movement.controller';
 import { RegisterMovementUseCase } from '../../core/use-cases/movement/register-movement.use-case';
 import { GetBatchMovementsUseCase } from '../../core/use-cases/movement/get-batch-movements.use-case';
+import { ListMovementsUseCase } from '../../core/use-cases/movement/list-movements.use-case';
 import { IBatchRepository } from '../../core/interfaces/repositories/i-batch.repository';
 import { IMovementRepository } from '../../core/interfaces/repositories/i-movement.repository';
 import { IAddressRepository } from '../../core/interfaces/repositories/i-address.repository';
@@ -51,6 +52,13 @@ import { PrismaProductRepository } from '../database/prisma/repositories/prisma-
         return new GetBatchMovementsUseCase(movementRepo, batchRepo);
       },
       inject: ['IMovementRepository', 'IBatchRepository'],
+    },
+    {
+      provide: ListMovementsUseCase,
+      useFactory: (movementRepo: IMovementRepository) => {
+        return new ListMovementsUseCase(movementRepo);
+      },
+      inject: ['IMovementRepository'],
     },
   ],
 })

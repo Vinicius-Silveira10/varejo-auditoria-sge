@@ -9,6 +9,13 @@ export interface Endereco {
   bloqueado: boolean;
 }
 
+export interface ListAddressesFilter {
+  search?: string;
+  ativo?: boolean;
+  page: number;
+  limit: number;
+}
+
 export interface IAddressRepository {
   create(
     data: Omit<Endereco, 'id' | 'ocupado' | 'ativo' | 'bloqueado'>,
@@ -20,6 +27,9 @@ export interface IAddressRepository {
   updateOcupacao(id: number, novaOcupacao: number): Promise<Endereco>;
   updateOcupacaoDelta(id: number, delta: number): Promise<Endereco>;
   findAll(): Promise<Endereco[]>;
+  findPaginated?(
+    filter: ListAddressesFilter,
+  ): Promise<{ data: Endereco[]; total: number }>;
   bloquear(id: number): Promise<Endereco>;
   desbloquear(id: number): Promise<Endereco>;
   aggregateOccupationByZone(): Promise<

@@ -8,6 +8,7 @@ import {
   UseGuards,
   Get,
   Param,
+  Query,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -15,12 +16,14 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../security/jwt-auth.guard';
 import { CurrentUser } from '../../security/current-user.decorator';
 import { Roles, Role } from '../../security/roles.decorator';
 import { RegisterMovementUseCase } from '../../../core/use-cases/movement/register-movement.use-case';
 import { GetBatchMovementsUseCase } from '../../../core/use-cases/movement/get-batch-movements.use-case';
+import { ListMovementsUseCase } from '../../../core/use-cases/movement/list-movements.use-case';
 import { DashboardGateway } from '../../websocket/dashboard.gateway';
 import { RegisterMovementDto } from '../dtos/register-movement.dto';
 import { getErrorMessage } from '../utils/error.util';
@@ -33,8 +36,36 @@ export class MovementController {
   constructor(
     private readonly registerMovementUseCase: RegisterMovementUseCase,
     private readonly getBatchMovementsUseCase: GetBatchMovementsUseCase,
+    private readonly listMovementsUseCase: ListMovementsUseCase,
     private readonly dashboardGateway: DashboardGateway,
   ) {}
+
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
+  @Get()
+  @ApiOperation({
+    summary: 'Listar movimentações recentes ordenadas por data decrescente',
+  })
+  @ApiQuery({ name: 'tipo', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiResponse({
+    status: 200,
+    description: 'Movimentações listadas com sucesso.',
+  })
+  async listMovements(
+    @Query('tipo') tipo?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? parseInt(page, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+
+    return this.listMovementsUseCase.execute({
+      tipo,
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+  }
 
   @Roles(Role.GESTOR, Role.ADMIN)
   @Get('batch/:id')

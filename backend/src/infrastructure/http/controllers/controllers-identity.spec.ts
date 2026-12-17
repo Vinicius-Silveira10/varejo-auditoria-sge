@@ -38,7 +38,7 @@ describe('Controllers Identity Extractor Regression Test', () => {
 
     addressController = new AddressController(
       genericMock as any, genericMock as any, genericMock as any,
-      mockExecutePutawayUseCase as any, genericMock as any
+      mockExecutePutawayUseCase as any, genericMock as any, genericMock as any
     );
 
     adjustmentController = new AdjustmentController(
@@ -62,7 +62,7 @@ describe('Controllers Identity Extractor Regression Test', () => {
 
     movementController = new MovementController(
       mockLogMovementUseCase as any,
-      genericMock as any, genericMock as any
+      genericMock as any, genericMock as any, genericMock as any
     );
     (movementController as any).dashboardGateway = genericMock;
 
@@ -78,6 +78,7 @@ describe('Controllers Identity Extractor Regression Test', () => {
 
     batchController = new BatchController(
       mockReceiveBatchUseCase as any,
+      genericMock as any,
       genericMock as any,
       genericMock as any,
       genericMock as any,

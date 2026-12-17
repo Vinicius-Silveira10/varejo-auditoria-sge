@@ -24,6 +24,39 @@ export interface LoteAddressAllocation {
   quantidadeAlocada: number;
 }
 
+export interface LoteAddressAllocationDetail extends LoteAddressAllocation {
+  loteId: number;
+  codigo: string;
+  zona: string;
+}
+
+export interface RecentMovementItem extends Movimentacao {
+  lote?: {
+    id: number;
+    numeroLote: string;
+    produto?: {
+      id: number;
+      sku: string;
+      descricao: string;
+    };
+  };
+  pedido?: {
+    id: number;
+    codigoPedido: string;
+    destino: string | null;
+    cliente?: {
+      id: number;
+      nome: string;
+    } | null;
+  } | null;
+}
+
+export interface ListMovementsFilter {
+  tipo?: string;
+  page: number;
+  limit: number;
+}
+
 export interface IMovementRepository {
   create(
     data: Omit<Movimentacao, 'id' | 'criadoEm' | 'hash' | 'previousHash'>,
@@ -44,4 +77,10 @@ export interface IMovementRepository {
    * o campo `ocupado` ao expedir, e pelo get-pending-putaway para calcular a pendência.
    */
   findAllocationByLote(loteId: number): Promise<LoteAddressAllocation[]>;
+  findAllocationsByLotes?(
+    loteIds: number[],
+  ): Promise<LoteAddressAllocationDetail[]>;
+  findRecentPaginated?(
+    filter: ListMovementsFilter,
+  ): Promise<{ data: RecentMovementItem[]; total: number }>;
 }

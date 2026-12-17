@@ -26,6 +26,7 @@ import { DashboardGateway } from '../../websocket/dashboard.gateway';
 import { ReceiveBatchDto } from '../dtos/receive-batch.dto';
 import { GetPendingPutawayBatchesUseCase } from '../../../core/use-cases/batch/get-pending-putaway.use-case';
 import { GetBatchByNumberUseCase } from '../../../core/use-cases/batch/get-batch-by-number.use-case';
+import { ListBatchesUseCase } from '../../../core/use-cases/batch/list-batches.use-case';
 import { getErrorMessage } from '../utils/error.util';
 
 @ApiTags('Lotes')
@@ -40,7 +41,42 @@ export class BatchController {
     private readonly dashboardGateway: DashboardGateway,
     private readonly getPendingPutawayBatchesUseCase: GetPendingPutawayBatchesUseCase,
     private readonly getBatchByNumberUseCase: GetBatchByNumberUseCase,
+    private readonly listBatchesUseCase: ListBatchesUseCase,
   ) {}
+
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
+  @Get()
+  @ApiOperation({
+    summary: 'Listar lotes com produto, saldo em kg e alocações atuais',
+  })
+  @ApiQuery({ name: 'produtoId', required: false })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'onlyAvailable', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiResponse({ status: 200, description: 'Lotes listados com sucesso.' })
+  async listBatches(
+    @Query('produtoId') produtoId?: string,
+    @Query('search') search?: string,
+    @Query('onlyAvailable') onlyAvailable?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedProdutoId = produtoId ? parseInt(produtoId, 10) : undefined;
+    const parsedPage = page ? parseInt(page, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+
+    return this.listBatchesUseCase.execute({
+      produtoId:
+        parsedProdutoId !== undefined && !Number.isNaN(parsedProdutoId)
+          ? parsedProdutoId
+          : undefined,
+      search,
+      onlyAvailable: onlyAvailable === 'true',
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+  }
 
   @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
   @Get('pending-putaway')

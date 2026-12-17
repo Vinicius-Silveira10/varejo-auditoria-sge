@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import type { Produto as PrismaProduto } from '@prisma/client';
+import type { Prisma, Produto as PrismaProduto } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   IProductRepository,
+  ListProductsFilter,
   Produto,
 } from '../../../../core/interfaces/repositories/i-product.repository';
 import { toKgDecimal, toOptionalKgNumber } from '../utils/kg-decimal.util';
@@ -84,6 +85,43 @@ export class PrismaProductRepository implements IProductRepository {
       orderBy: { sku: 'asc' },
     });
     return list.map((item) => this.mapToDomain(item));
+  }
+
+  async findPaginated(
+    filter: ListProductsFilter,
+  ): Promise<{ data: Produto[]; total: number }> {
+    const safePage = Math.max(1, filter.page);
+    const safeLimit = Math.min(Math.max(1, filter.limit), 100);
+    const skip = (safePage - 1) * safeLimit;
+    const trimmedSearch = filter.search?.trim();
+
+    const where: Prisma.ProdutoWhereInput = {
+      ...(filter.ativo !== undefined ? { ativo: filter.ativo } : {}),
+      ...(trimmedSearch
+        ? {
+            OR: [
+              { sku: { contains: trimmedSearch, mode: 'insensitive' } },
+              { descricao: { contains: trimmedSearch, mode: 'insensitive' } },
+              { categoria: { contains: trimmedSearch, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.produto.findMany({
+        where,
+        orderBy: [{ ativo: 'desc' }, { sku: 'asc' }],
+        skip,
+        take: safeLimit,
+      }),
+      this.prisma.produto.count({ where }),
+    ]);
+
+    return {
+      data: items.map((item) => this.mapToDomain(item)),
+      total,
+    };
   }
 
   async getRupturesKpi(): Promise<{

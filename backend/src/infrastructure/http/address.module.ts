@@ -5,6 +5,7 @@ import { DisableAddressUseCase } from '../../core/use-cases/address/disable-addr
 import { SuggestPutawayUseCase } from '../../core/use-cases/address/suggest-putaway.use-case';
 import { ExecutePutawayUseCase } from '../../core/use-cases/address/execute-putaway.use-case';
 import { GetAddressCapacityAlertsUseCase } from '../../core/use-cases/address/get-address-capacity-alerts.use-case';
+import { ListAddressesUseCase } from '../../core/use-cases/address/list-addresses.use-case';
 import { IAddressRepository } from '../../core/interfaces/repositories/i-address.repository';
 import { IBatchRepository } from '../../core/interfaces/repositories/i-batch.repository';
 import { IUnitOfWork } from '../../core/interfaces/repositories/i-unit-of-work';
@@ -43,6 +44,13 @@ import { PrismaModule } from '../database/prisma/prisma.module';
       provide: GetAddressCapacityAlertsUseCase,
       useFactory: (addressRepo: IAddressRepository) => {
         return new GetAddressCapacityAlertsUseCase(addressRepo);
+      },
+      inject: ['IAddressRepository'],
+    },
+    {
+      provide: ListAddressesUseCase,
+      useFactory: (addressRepo: IAddressRepository) => {
+        return new ListAddressesUseCase(addressRepo);
       },
       inject: ['IAddressRepository'],
     },

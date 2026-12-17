@@ -1,10 +1,14 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type { Movimentacao as PrismaMovimentacao } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import {
   IMovementRepository,
+  ListMovementsFilter,
   LoteAddressAllocation,
+  LoteAddressAllocationDetail,
   Movimentacao,
+  RecentMovementItem,
 } from '../../../../core/interfaces/repositories/i-movement.repository';
 import { HashService } from '../../../security/hash.service';
 import { roundKg, toKgDecimal, toKgNumber } from '../utils/kg-decimal.util';
@@ -202,5 +206,118 @@ export class PrismaMovementRepository implements IMovementRepository {
       enderecoId: Number(r.enderecoId),
       quantidadeAlocada: toKgNumber(r.quantidadeAlocada as any),
     }));
+  }
+
+  async findAllocationsByLotes(
+    loteIds: number[],
+  ): Promise<LoteAddressAllocationDetail[]> {
+    if (loteIds.length === 0) return [];
+
+    const rows = await this.prisma.$queryRaw<
+      Array<{
+        loteId: bigint;
+        enderecoId: bigint;
+        codigo: string;
+        zona: string;
+        quantidadeAlocada: Prisma.Decimal | number | string;
+      }>
+    >`
+      SELECT
+        movs."loteId",
+        movs."enderecoId",
+        e.codigo,
+        e.zona,
+        SUM(movs.quantidade) AS "quantidadeAlocada"
+      FROM (
+        SELECT "loteId", "enderecoDestinoId" AS "enderecoId", quantidade
+        FROM "Movimentacao"
+        WHERE "loteId" IN (${Prisma.join(loteIds)})
+          AND tipo = 'ARMAZENAGEM'
+          AND "enderecoDestinoId" IS NOT NULL
+
+        UNION ALL
+
+        SELECT "loteId", "enderecoOrigemId" AS "enderecoId", -quantidade
+        FROM "Movimentacao"
+        WHERE "loteId" IN (${Prisma.join(loteIds)})
+          AND tipo = 'EXPEDICAO'
+          AND "enderecoOrigemId" IS NOT NULL
+      ) movs
+      INNER JOIN "Endereco" e ON e.id = movs."enderecoId"
+      GROUP BY movs."loteId", movs."enderecoId", e.codigo, e.zona
+      HAVING SUM(movs.quantidade) > 0
+      ORDER BY movs."loteId" ASC, SUM(movs.quantidade) DESC
+    `;
+
+    return rows.map((r) => ({
+      loteId: Number(r.loteId),
+      enderecoId: Number(r.enderecoId),
+      codigo: r.codigo,
+      zona: r.zona,
+      quantidadeAlocada: toKgNumber(r.quantidadeAlocada),
+    }));
+  }
+
+  async findRecentPaginated(
+    filter: ListMovementsFilter,
+  ): Promise<{ data: RecentMovementItem[]; total: number }> {
+    const safePage = Math.max(1, filter.page);
+    const safeLimit = Math.min(Math.max(1, filter.limit), 100);
+    const skip = (safePage - 1) * safeLimit;
+    const trimmedTipo = filter.tipo?.trim().toUpperCase();
+
+    const where: Prisma.MovimentacaoWhereInput = {
+      ...(trimmedTipo ? { tipo: trimmedTipo } : {}),
+    };
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.movimentacao.findMany({
+        where,
+        include: {
+          lote: {
+            select: {
+              id: true,
+              numeroLote: true,
+              produto: {
+                select: {
+                  id: true,
+                  sku: true,
+                  descricao: true,
+                },
+              },
+            },
+          },
+          pedido: {
+            select: {
+              id: true,
+              codigoPedido: true,
+              destino: true,
+              cliente: {
+                select: {
+                  id: true,
+                  nome: true,
+                },
+              },
+            },
+          },
+        },
+        orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }],
+        skip,
+        take: safeLimit,
+      }),
+      this.prisma.movimentacao.count({ where }),
+    ]);
+
+    return {
+      data: items.map((item) => {
+        const { lote, pedido, ...movRaw } = item;
+        return {
+          ...this.mapToDomain(movRaw),
+          lote,
+          pedido,
+        };
+      }),
+      total,
+    };
   }
 }

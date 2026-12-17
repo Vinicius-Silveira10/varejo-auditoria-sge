@@ -1,9 +1,11 @@
 import {
   Controller,
+  Get,
   Post,
   Body,
   Patch,
   Param,
+  Query,
   BadRequestException,
   HttpCode,
   HttpStatus,
@@ -15,12 +17,14 @@ import {
   ApiResponse,
   ApiBearerAuth,
   ApiParam,
+  ApiQuery,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../../security/jwt-auth.guard';
 import { Roles, Role } from '../../security/roles.decorator';
 import { RegisterProductUseCase } from '../../../core/use-cases/product/register-product.use-case';
 import { DisableProductUseCase } from '../../../core/use-cases/product/disable-product.use-case';
 import { ClassifyAbcUseCase } from '../../../core/use-cases/product/classify-abc.use-case';
+import { ListProductsUseCase } from '../../../core/use-cases/product/list-products.use-case';
 import { RegisterProductDto } from '../dtos/register-product.dto';
 import { getErrorMessage } from '../utils/error.util';
 
@@ -34,7 +38,40 @@ export class ProductController {
     private readonly registerProductUseCase: RegisterProductUseCase,
     private readonly disableProductUseCase: DisableProductUseCase,
     private readonly classifyAbcUseCase: ClassifyAbcUseCase,
+    private readonly listProductsUseCase: ListProductsUseCase,
   ) {}
+
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
+  @Get()
+  @ApiOperation({
+    summary: 'Listar produtos com saldo total em kg e flag de estoque baixo',
+  })
+  @ApiQuery({ name: 'search', required: false })
+  @ApiQuery({ name: 'ativo', required: false })
+  @ApiQuery({ name: 'lowStock', required: false })
+  @ApiQuery({ name: 'page', required: false })
+  @ApiQuery({ name: 'limit', required: false })
+  @ApiResponse({ status: 200, description: 'Produtos listados com sucesso.' })
+  async listProducts(
+    @Query('search') search?: string,
+    @Query('ativo') ativo?: string,
+    @Query('lowStock') lowStock?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? parseInt(page, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    const ativoFilter =
+      ativo === 'false' ? false : ativo === 'all' ? undefined : true;
+
+    return this.listProductsUseCase.execute({
+      search,
+      ativo: ativoFilter,
+      lowStock: lowStock === 'true',
+      page: Number.isNaN(parsedPage) ? 1 : parsedPage,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+  }
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
