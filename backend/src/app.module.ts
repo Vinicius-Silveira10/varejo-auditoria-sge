@@ -17,6 +17,7 @@ import { NfeModule } from './infrastructure/http/nfe.module';
 import { OrderModule } from './infrastructure/http/order.module';
 import { CostModule } from './infrastructure/http/cost.module';
 import { DashboardModule } from './infrastructure/http/dashboard.module';
+import { ClientModule } from './infrastructure/http/client.module';
 import { WebsocketModule } from './infrastructure/websocket/websocket.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { JwtAuthGuard } from './infrastructure/security/jwt-auth.guard';
@@ -40,6 +41,7 @@ import { CustomThrottlerGuard } from './infrastructure/security/custom-throttler
     OrderModule,
     CostModule,
     DashboardModule, // GAP-001 / ARQT-001 FIX: DashboardModule registrado
+    ClientModule,
     WebsocketModule,
     BullModule.forRoot({
       redis: {

@@ -10,6 +10,7 @@ import { PrismaLogCustoRepository } from './repositories/prisma-log-custo.reposi
 import { PrismaInventoryCountRepository } from './repositories/prisma-inventory-count.repository';
 import { PrismaNotaFiscalRepository } from './repositories/prisma-nota-fiscal.repository';
 import { PrismaOrderRepository } from './repositories/prisma-order.repository';
+import { PrismaClientRepository } from './repositories/prisma-client.repository';
 import { HashService } from '../../security/hash.service';
 import { PrismaUnitOfWork } from './prisma-unit-of-work';
 
@@ -62,6 +63,10 @@ import { PrismaUnitOfWork } from './prisma-unit-of-work';
       provide: 'IOrderRepository',
       useClass: PrismaOrderRepository,
     },
+    {
+      provide: 'IClientRepository',
+      useClass: PrismaClientRepository,
+    },
   ],
   exports: [
     PrismaService,
@@ -77,6 +82,7 @@ import { PrismaUnitOfWork } from './prisma-unit-of-work';
     'IInventoryCountRepository',
     'INotaFiscalRepository',
     'IOrderRepository',
+    'IClientRepository',
   ],
 })
 export class PrismaModule {}
