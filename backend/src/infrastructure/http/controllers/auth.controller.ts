@@ -1,5 +1,6 @@
 import {
   Controller,
+  Get,
   Post,
   Body,
   BadRequestException,
@@ -19,6 +20,7 @@ import { Public } from '../../security/public.decorator';
 import { Roles, Role } from '../../security/roles.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { getErrorMessage } from '../utils/error.util';
+import { isSingleUserMode } from '../../../core/domain/utils/single-user-mode.util';
 
 @ApiTags('Autenticação')
 @Controller('auth')
@@ -81,7 +83,12 @@ export class AuthController {
         path: '/',
       });
       
-      return { user: result.user, message: 'Login realizado com sucesso', accessToken: result.accessToken };
+      return {
+        user: result.user,
+        message: 'Login realizado com sucesso',
+        accessToken: result.accessToken,
+        singleUserMode: isSingleUserMode(),
+      };
     } catch (error: unknown) {
       const msg = getErrorMessage(error);
       if (msg.includes('RN-USR-002') || msg.includes('RN-USR-003')) {
@@ -91,6 +98,21 @@ export class AuthController {
     }
   }
   
+  @Get('config')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Obter configurações operacionais não sensíveis da sessão',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Retorna flags operacionais seguras (ex.: singleUserMode)',
+  })
+  getConfig() {
+    return {
+      singleUserMode: isSingleUserMode(),
+    };
+  }
+
   @Post('logout')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Fazer logout (limpar cookie)' })

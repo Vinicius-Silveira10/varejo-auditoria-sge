@@ -187,4 +187,94 @@ describe('VerifyOrderUseCase', () => {
     expect(lockMock.mock.calls).toEqual([['PedidoExpedicao', 8]]);
     expect(updateConfMock.mock.calls).toHaveLength(0);
   });
+
+  describe('T-028: SINGLE_USER_MODE (fail-closed) na RN-EXP-003', () => {
+    const originalSingleUserMode = process.env.SINGLE_USER_MODE;
+
+    afterEach(() => {
+      if (originalSingleUserMode === undefined) {
+        delete process.env.SINGLE_USER_MODE;
+      } else {
+        process.env.SINGLE_USER_MODE = originalSingleUserMode;
+      }
+    });
+
+    it('deve manter RN-EXP-003 ativa quando SINGLE_USER_MODE estiver indefinida', async () => {
+      delete process.env.SINGLE_USER_MODE;
+      mockOrderRepo.findById.mockResolvedValue({
+        id: 21,
+        valorTotal: 15000,
+        status: 'SEPARACAO',
+        itens: [],
+      } as never);
+
+      await expect(
+        useCase.execute({ pedidoId: 21, conferente1Id: 10 }),
+      ).rejects.toThrow(/RN-EXP-003/);
+      expect(mockOrderRepo.updateConferentes).not.toHaveBeenCalled();
+    });
+
+    it('deve manter RN-EXP-003 ativa quando SINGLE_USER_MODE="false"', async () => {
+      process.env.SINGLE_USER_MODE = 'false';
+      mockOrderRepo.findById.mockResolvedValue({
+        id: 22,
+        valorTotal: 15000,
+        status: 'SEPARACAO',
+        itens: [],
+      } as never);
+
+      await expect(
+        useCase.execute({
+          pedidoId: 22,
+          conferente1Id: 10,
+          conferente2Id: 10,
+        }),
+      ).rejects.toThrow(/RN-EXP-003/);
+      expect(mockOrderRepo.updateConferentes).not.toHaveBeenCalled();
+    });
+
+    it('deve permitir conferencia de alto valor com 1 conferente (ou conferente2Id igual) quando SINGLE_USER_MODE="true"', async () => {
+      process.env.SINGLE_USER_MODE = 'true';
+      mockOrderRepo.findById.mockResolvedValue({
+        id: 23,
+        valorTotal: 25000,
+        status: 'SEPARACAO',
+        itens: [],
+      } as never);
+      mockOrderRepo.updateConferentes.mockResolvedValue({
+        id: 23,
+        status: 'CONFERIDO',
+        conferente1Id: 10,
+        conferente2Id: null,
+      } as never);
+
+      const resSemSegundo = await useCase.execute({
+        pedidoId: 23,
+        conferente1Id: 10,
+      });
+
+      expect(resSemSegundo.status).toBe('CONFERIDO');
+      expect(mockOrderRepo.updateConferentes).toHaveBeenCalledWith(
+        23,
+        10,
+        undefined,
+      );
+
+      mockOrderRepo.updateConferentes.mockResolvedValue({
+        id: 23,
+        status: 'CONFERIDO',
+        conferente1Id: 10,
+        conferente2Id: 10,
+      } as never);
+
+      const resMesmoConferente = await useCase.execute({
+        pedidoId: 23,
+        conferente1Id: 10,
+        conferente2Id: 10,
+      });
+
+      expect(resMesmoConferente.status).toBe('CONFERIDO');
+      expect(mockOrderRepo.updateConferentes).toHaveBeenCalledWith(23, 10, 10);
+    });
+  });
 });

@@ -735,5 +735,156 @@ describe('ApproveAdjustmentUseCase', () => {
       ).rejects.toThrow(/RN-TRV-002/);
       expect(mockBatchRepo.updateQuantidadeDelta).not.toHaveBeenCalled();
     });
+
+    describe('T-028: SINGLE_USER_MODE (fail-closed) na RN-REL-004', () => {
+      const originalSingleUserMode = process.env.SINGLE_USER_MODE;
+
+      afterEach(() => {
+        if (originalSingleUserMode === undefined) {
+          delete process.env.SINGLE_USER_MODE;
+        } else {
+          process.env.SINGLE_USER_MODE = originalSingleUserMode;
+        }
+      });
+
+      it('deve bloquear autoaprovacao (RN-REL-004) quando SINGLE_USER_MODE estiver indefinida', async () => {
+        delete process.env.SINGLE_USER_MODE;
+        mockAdjRepo.findById.mockResolvedValue(
+          makeAjuste({ solicitanteId: 7 }),
+        );
+
+        await expect(
+          useCase.execute({
+            ajusteId: 1,
+            aprovadorId: 7,
+            aprovadorRole: 'ADMIN',
+            aprovado: true,
+          }),
+        ).rejects.toThrow(/RN-REL-004/);
+        expect(mockBatchRepo.updateQuantidadeDelta).not.toHaveBeenCalled();
+      });
+
+      it('deve bloquear autoaprovacao (RN-REL-004) quando SINGLE_USER_MODE="false"', async () => {
+        process.env.SINGLE_USER_MODE = 'false';
+        mockAdjRepo.findById.mockResolvedValue(
+          makeAjuste({ solicitanteId: 7 }),
+        );
+
+        await expect(
+          useCase.execute({
+            ajusteId: 1,
+            aprovadorId: 7,
+            aprovadorRole: 'GESTOR',
+            aprovado: true,
+          }),
+        ).rejects.toThrow(/RN-REL-004/);
+        expect(mockBatchRepo.updateQuantidadeDelta).not.toHaveBeenCalled();
+      });
+
+      it('deve permitir autoaprovacao por GESTOR/ADMIN quando SINGLE_USER_MODE="true", mantendo RN-AJU-004, RN-TRV-002 e RN-INV-006', async () => {
+        process.env.SINGLE_USER_MODE = 'true';
+
+        // 1. GESTOR aprova o proprio ajuste dentro da alcada (1% / R$ 10)
+        mockAdjRepo.findById.mockResolvedValue(
+          makeAjuste({
+            solicitanteId: 7,
+            quantidadeDelta: 1,
+            saldoTeorico: 100,
+            valorDelta: 10,
+          }),
+        );
+        mockBatchRepo.findById.mockResolvedValue(
+          makeLote({ quantidade: 100, emInventario: false }),
+        );
+        mockProductRepo.findById.mockResolvedValue(makeProduto());
+        mockBatchRepo.updateQuantidadeDelta.mockResolvedValue(
+          makeLote({ quantidade: 101 }),
+        );
+        mockAdjRepo.updateStatus.mockResolvedValue(
+          makeAjuste({
+            solicitanteId: 7,
+            aprovadorId: 7,
+            statusAprovacao: 'APROVADO',
+          }),
+        );
+        mockMovementRepo.create.mockResolvedValue({ id: 99 } as never);
+
+        const aprovado = await useCase.execute({
+          ajusteId: 1,
+          aprovadorId: 7,
+          aprovadorRole: 'GESTOR',
+          aprovado: true,
+        });
+
+        expect(aprovado.statusAprovacao).toBe('APROVADO');
+        expect(mockBatchRepo.updateQuantidadeDelta).toHaveBeenCalledWith(10, 1);
+
+        // 2. RN-AJU-004 continua bloqueando OPERADOR e GESTOR acima da alcada
+        jest.clearAllMocks();
+        mockAdjRepo.findById.mockResolvedValue(
+          makeAjuste({
+            solicitanteId: 7,
+            quantidadeDelta: 20,
+            saldoTeorico: 100,
+            valorDelta: 2000,
+          }),
+        );
+        mockBatchRepo.findById.mockResolvedValue(
+          makeLote({ quantidade: 100, emInventario: false }),
+        );
+        mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+        await expect(
+          useCase.execute({
+            ajusteId: 1,
+            aprovadorId: 7,
+            aprovadorRole: 'GESTOR',
+            aprovado: true,
+          }),
+        ).rejects.toThrow(/RN-AJU-004/);
+
+        // 3. RN-INV-006 continua bloqueando lote em inventario
+        jest.clearAllMocks();
+        mockAdjRepo.findById.mockResolvedValue(
+          makeAjuste({ solicitanteId: 7 }),
+        );
+        mockBatchRepo.findById.mockResolvedValue(
+          makeLote({ quantidade: 100, emInventario: true }),
+        );
+
+        await expect(
+          useCase.execute({
+            ajusteId: 1,
+            aprovadorId: 7,
+            aprovadorRole: 'ADMIN',
+            aprovado: true,
+          }),
+        ).rejects.toThrow(/RN-INV-006/);
+
+        // 4. RN-TRV-002 continua bloqueando saldo negativo
+        jest.clearAllMocks();
+        mockAdjRepo.findById.mockResolvedValue(
+          makeAjuste({
+            solicitanteId: 7,
+            quantidadeDelta: -150,
+            saldoTeorico: 100,
+            valorDelta: -1500,
+          }),
+        );
+        mockBatchRepo.findById.mockResolvedValue(
+          makeLote({ quantidade: 100, emInventario: false }),
+        );
+        mockProductRepo.findById.mockResolvedValue(makeProduto());
+
+        await expect(
+          useCase.execute({
+            ajusteId: 1,
+            aprovadorId: 7,
+            aprovadorRole: 'ADMIN',
+            aprovado: true,
+          }),
+        ).rejects.toThrow(/RN-TRV-002/);
+      });
+    });
   });
 });

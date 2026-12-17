@@ -7,6 +7,7 @@ import {
   DomainException,
   NotFoundException,
 } from '../../exceptions/domain.exception';
+import { isSingleUserMode } from '../../domain/utils/single-user-mode.util';
 
 export interface VerifyOrderRequest {
   pedidoId: number;
@@ -36,8 +37,8 @@ export class VerifyOrderUseCase {
       throw new DomainException(`Pedido já está com status ${pedido.status}.`);
     }
 
-    // Validação RN-EXP-003: Conferência dupla seletiva
-    if (pedido.valorTotal >= this.LIMIAR_ALTO_VALOR) {
+    // Validação RN-EXP-003: Conferência dupla seletiva (flexibilizada em SINGLE_USER_MODE=true)
+    if (!isSingleUserMode() && pedido.valorTotal >= this.LIMIAR_ALTO_VALOR) {
       if (!request.conferente2Id) {
         throw new DomainException(
           'RN-EXP-003: Pedidos de alto valor (>= 10000) exigem um segundo conferente obrigatório.',

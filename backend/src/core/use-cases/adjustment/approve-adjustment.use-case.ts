@@ -6,6 +6,7 @@ import { IUnitOfWork } from '../../interfaces/repositories/i-unit-of-work';
 import { DomainException, NotFoundException, ConflictException } from '../../exceptions/domain.exception';
 import { calcularNivelAprovacaoExigido } from '../../domain/adjustment/adjustment.rules';
 import { roundKg } from '../../domain/utils/quantity.util';
+import { isSingleUserMode } from '../../domain/utils/single-user-mode.util';
 
 export interface ApproveAdjustmentDto {
   ajusteId: number;
@@ -31,8 +32,8 @@ export class ApproveAdjustmentUseCase {
 
     // Verificação removida daqui e movida para DENTRO da transação atômica
 
-    // RN-REL-004: Segregação de Funções — quem solicita não pode aprovar
-    if (ajuste.solicitanteId === dto.aprovadorId) {
+    // RN-REL-004: Segregação de Funções — quem solicita não pode aprovar (flexibilizada em SINGLE_USER_MODE=true)
+    if (!isSingleUserMode() && ajuste.solicitanteId === dto.aprovadorId) {
       throw new DomainException(
         'RN-REL-004: Segregação de funções violada. O solicitante não pode aprovar o próprio ajuste.',
       );
