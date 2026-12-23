@@ -7,7 +7,6 @@ import { GetBatchByNumberUseCase } from '../../core/use-cases/batch/get-batch-by
 import { ListBatchesUseCase } from '../../core/use-cases/batch/list-batches.use-case';
 import { IBatchRepository } from '../../core/interfaces/repositories/i-batch.repository';
 import { IMovementRepository } from '../../core/interfaces/repositories/i-movement.repository';
-import { PrismaBatchRepository } from '../database/prisma/repositories/prisma-batch.repository';
 import { PrismaProductRepository } from '../database/prisma/repositories/prisma-product.repository';
 import { PrismaNotaFiscalRepository } from '../database/prisma/repositories/prisma-nota-fiscal.repository';
 import { IUnitOfWork } from '../../core/interfaces/repositories/i-unit-of-work';

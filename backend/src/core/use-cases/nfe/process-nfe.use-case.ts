@@ -4,11 +4,7 @@ import {
   NotaFiscal,
 } from '../../interfaces/repositories/i-nota-fiscal.repository';
 import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
-import {
-  ParseNfeXmlService,
-  ParsedNfe,
-  ParsedNfeItem,
-} from './parse-nfe-xml.service';
+import { ParseNfeXmlService, ParsedNfe } from './parse-nfe-xml.service';
 import { ReceiveBatchUseCase } from '../batch/receive-batch.use-case';
 import { ConflictException } from '../../exceptions/domain.exception';
 

@@ -1,7 +1,4 @@
-import {
-  IBatchRepository,
-  Lote,
-} from '../../interfaces/repositories/i-batch.repository';
+import { Lote } from '../../interfaces/repositories/i-batch.repository';
 import { IProductRepository } from '../../interfaces/repositories/i-product.repository';
 import { INotaFiscalRepository } from '../../interfaces/repositories/i-nota-fiscal.repository';
 import { ProcessNfeUseCase } from '../nfe/process-nfe.use-case';

@@ -49,7 +49,7 @@ export class ParseNfeXmlService {
     let parsed: any;
     try {
       parsed = this.parser.parse(xmlContent);
-    } catch (error) {
+    } catch {
       throw new BadRequestException(
         'Falha ao interpretar o XML da NF-e. Verifique o formato.',
       );

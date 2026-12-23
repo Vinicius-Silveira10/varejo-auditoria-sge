@@ -33,7 +33,8 @@ export class RegisterUserUseCase {
     });
 
     // Remove a senha antes de retornar para evitar vazamento
-    const { senha, ...userWithoutPassword } = createdUser;
+    const { senha: _senha, ...userWithoutPassword } = createdUser;
+    void _senha;
     return userWithoutPassword;
   }
 }
