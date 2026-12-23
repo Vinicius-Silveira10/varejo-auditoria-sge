@@ -9,6 +9,7 @@ import {
   UseGuards,
   Get,
   Param,
+  ParseIntPipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -56,8 +57,8 @@ export class NfeController {
   @ApiParam({ name: 'id', description: 'ID da Nota Fiscal' })
   @ApiResponse({ status: 200, description: 'Detalhes da NF-e encontrados.' })
   @ApiResponse({ status: 404, description: 'Nota Fiscal não encontrada.' })
-  async getNfeDetails(@Param('id') id: string) {
-    const result = await this.getNotaFiscalDetailsUseCase.execute(+id);
+  async getNfeDetails(@Param('id', ParseIntPipe) id: number) {
+    const result = await this.getNotaFiscalDetailsUseCase.execute(id);
     return {
       data: result,
     };

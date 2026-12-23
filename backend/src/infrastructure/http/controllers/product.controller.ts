@@ -5,6 +5,7 @@ import {
   Body,
   Patch,
   Param,
+  ParseIntPipe,
   Query,
   BadRequestException,
   HttpCode,
@@ -107,9 +108,9 @@ export class ProductController {
     description:
       'Produto possui saldo em estoque (RN-PROD-002) ou não encontrado.',
   })
-  async disableProduct(@Param('id') id: string) {
+  async disableProduct(@Param('id', ParseIntPipe) id: number) {
     try {
-      const result = await this.disableProductUseCase.execute(+id);
+      const result = await this.disableProductUseCase.execute(id);
       return {
         message: 'Produto desativado com sucesso',
         data: result,

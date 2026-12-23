@@ -135,10 +135,8 @@ describe('Controllers Identity Extractor Regression Test', () => {
   });
 
   it('OrderController should pass operadorId correctly', async () => {
-    await orderController.pickOrder('1', mockUser.userId);
-    expect(mockPickOrderUseCase.execute).toHaveBeenCalledWith(
-      1, 999
-    );
+    await orderController.pickOrder(1, mockUser.userId);
+    expect(mockPickOrderUseCase.execute).toHaveBeenCalledWith(1, 999);
   });
 
   it('BatchController should pass usuarioId correctly', async () => {

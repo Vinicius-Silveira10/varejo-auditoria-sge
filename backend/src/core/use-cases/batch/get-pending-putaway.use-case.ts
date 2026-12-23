@@ -1,5 +1,6 @@
 import type { IBatchRepository } from '../../interfaces/repositories/i-batch.repository';
 import { Injectable } from '@nestjs/common';
+import { roundKg } from '../../domain/utils/quantity.util';
 
 /**
  * ADR-001: Fórmula de cálculo de estoque pendente de putaway.
@@ -48,18 +49,27 @@ export class GetPendingPutawayBatchesUseCase {
       const movimentos: any[] = (lote as any).movimentacoes || [];
 
       // SUM de tudo que foi fisicamente colocado em endereços
-      const sumArmazenagem = movimentos
-        .filter((m: any) => m.tipo === 'ARMAZENAGEM')
-        .reduce((acc: number, m: any) => acc + m.quantidade, 0);
+      const sumArmazenagem = roundKg(
+        movimentos
+          .filter((m: any) => m.tipo === 'ARMAZENAGEM')
+          .reduce((acc: number, m: any) => acc + m.quantidade, 0),
+      );
 
       // SUM de tudo que saiu de um endereço físico via expedição
       // (cross-docking não entra pois enderecoOrigemId = null nesses casos)
-      const sumExpedicaoDeEndereco = movimentos
-        .filter((m: any) => m.tipo === 'EXPEDICAO' && m.enderecoOrigemId !== null)
-        .reduce((acc: number, m: any) => acc + m.quantidade, 0);
+      const sumExpedicaoDeEndereco = roundKg(
+        movimentos
+          .filter(
+            (m: any) => m.tipo === 'EXPEDICAO' && m.enderecoOrigemId !== null,
+          )
+          .reduce((acc: number, m: any) => acc + m.quantidade, 0),
+      );
 
-      // Fórmula ADR-001
-      const quantidadePendente = lote.quantidade - sumArmazenagem + sumExpedicaoDeEndereco;
+      // Fórmula ADR-001 (arredondada em kg para evitar resíduo flutuante)
+      const quantidadeTotal = roundKg(lote.quantidade);
+      const quantidadePendente = roundKg(
+        quantidadeTotal - sumArmazenagem + sumExpedicaoDeEndereco,
+      );
 
       if (quantidadePendente > 0) {
         pendentes.push({
@@ -68,7 +78,7 @@ export class GetPendingPutawayBatchesUseCase {
           produtoId: lote.produtoId,
           produtoSku: (lote as any).produto?.sku || '',
           produtoDescricao: (lote as any).produto?.descricao || '',
-          quantidadeTotal: lote.quantidade,
+          quantidadeTotal,
           quantidadePendente,
           validade: lote.validade,
         });

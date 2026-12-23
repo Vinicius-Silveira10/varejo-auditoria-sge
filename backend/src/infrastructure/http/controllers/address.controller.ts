@@ -4,6 +4,7 @@ import {
   Body,
   Patch,
   Param,
+  ParseIntPipe,
   BadRequestException,
   HttpCode,
   HttpStatus,
@@ -25,6 +26,7 @@ import { CurrentUser } from '../../security/current-user.decorator';
 import { RegisterAddressUseCase } from '../../../core/use-cases/address/register-address.use-case';
 import { DisableAddressUseCase } from '../../../core/use-cases/address/disable-address.use-case';
 import { RegisterAddressDto } from '../dtos/register-address.dto';
+import { ExecutePutawayDto } from '../dtos/execute-putaway.dto';
 import { SuggestPutawayUseCase } from '../../../core/use-cases/address/suggest-putaway.use-case';
 import { ExecutePutawayUseCase } from '../../../core/use-cases/address/execute-putaway.use-case';
 import { GetAddressCapacityAlertsUseCase } from '../../../core/use-cases/address/get-address-capacity-alerts.use-case';
@@ -94,6 +96,7 @@ export class AddressController {
     };
   }
 
+  @Roles(Role.GESTOR, Role.ADMIN)
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Registrar um novo endereço logístico' })
@@ -118,6 +121,7 @@ export class AddressController {
     }
   }
 
+  @Roles(Role.GESTOR, Role.ADMIN)
   @Patch(':id/disable')
   @ApiOperation({ summary: 'Desativar um endereço' })
   @ApiParam({ name: 'id', description: 'ID do endereço' })
@@ -126,9 +130,9 @@ export class AddressController {
     status: 400,
     description: 'Endereço possui saldo (RN-ARM-002) ou é o último da zona.',
   })
-  async disableAddress(@Param('id') id: string) {
+  async disableAddress(@Param('id', ParseIntPipe) id: number) {
     try {
-      const result = await this.disableAddressUseCase.execute(+id);
+      const result = await this.disableAddressUseCase.execute(id);
       return {
         message: 'Endereço desativado com sucesso',
         data: result,
@@ -142,6 +146,7 @@ export class AddressController {
     }
   }
 
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
   @Get('suggest-putaway')
   @ApiOperation({ summary: 'Sugerir endereços para armazenagem de um produto' })
   @ApiQuery({ name: 'produtoId', description: 'ID do produto' })
@@ -197,8 +202,8 @@ export class AddressController {
   @ApiResponse({ status: 201, description: 'Lote armazenado com sucesso.' })
   @ApiResponse({ status: 400, description: 'Falha de validação ou capacidade.' })
   async executePutaway(
-    @Body() body: { loteId: number; enderecoDestinoId: number; quantidade: number },
-    @CurrentUser('userId') usuarioId: number
+    @Body() body: ExecutePutawayDto,
+    @CurrentUser('userId') usuarioId: number,
   ) {
     const movimentacao = await this.executePutawayUseCase.execute({
       loteId: body.loteId,

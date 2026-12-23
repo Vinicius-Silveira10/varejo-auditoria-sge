@@ -74,4 +74,29 @@ describe('ListPendingOrdersUseCase', () => {
   it('T7: deve lancar erro para status invalido', async () => {
     await expect(buildUseCase().execute({ status: 'STATUS_INVALIDO' })).rejects.toThrow('Status invalido');
   });
+
+  it('T8 (T-039): deve sanitizar NaN/Infinity e aplicar clamping 1<=limit<=100 e page>=1', async () => {
+    mockOrderRepo.findByStatus.mockResolvedValue({ data: [], total: 0 });
+
+    const resNaN = await buildUseCase().execute({
+      page: Number.NaN,
+      limit: Number.NaN,
+    });
+    expect(mockOrderRepo.findByStatus).toHaveBeenCalledWith('PENDENTE', 1, 20);
+    expect(resNaN.meta).toEqual({
+      total: 0,
+      page: 1,
+      limit: 20,
+      totalPages: 0,
+    });
+
+    const resLow = await buildUseCase().execute({ page: -3, limit: 0 });
+    expect(mockOrderRepo.findByStatus).toHaveBeenCalledWith('PENDENTE', 1, 1);
+    expect(resLow.meta.page).toBe(1);
+    expect(resLow.meta.limit).toBe(1);
+
+    const resHigh = await buildUseCase().execute({ page: 2, limit: 500 });
+    expect(mockOrderRepo.findByStatus).toHaveBeenCalledWith('PENDENTE', 2, 100);
+    expect(resHigh.meta.limit).toBe(100);
+  });
 });

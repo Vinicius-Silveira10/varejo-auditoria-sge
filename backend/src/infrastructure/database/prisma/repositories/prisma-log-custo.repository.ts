@@ -31,11 +31,20 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
     existingTx?: any,
   ): Promise<LogCusto> {
     const execute = async (tx: any) => {
-      // BUG-007 FIX: ChainPointer atômico para eliminar race condition com Lock de Banco (FOR UPDATE)
+      // Gênese sem P2002: garante linha do ChainPointer antes do SELECT ... FOR UPDATE
+      if (typeof tx.$executeRawUnsafe === 'function') {
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "ChainPointer" ("tabela", "lastHash", "updatedAt") VALUES ($1, NULL, NOW()) ON CONFLICT ("tabela") DO NOTHING`,
+          CHAIN_KEY,
+        );
+      }
+
       const rows = (await tx.$queryRawUnsafe(
         `SELECT "lastHash" FROM "ChainPointer" WHERE tabela = $1 FOR UPDATE`,
         CHAIN_KEY,
-      )) as { lastHash: string }[];
+      )) as { lastHash: string | null }[];
+
+      const previousHash = rows && rows.length > 0 ? rows[0].lastHash : null;
 
       const normalizedLog = {
         ...log,
@@ -43,17 +52,14 @@ export class PrismaLogCustoRepository implements ILogCustoRepository {
         quantidadeNova: roundKg(log.quantidadeNova),
       };
 
-      let previousHash: string | null = null;
-      let hash: string;
+      const hash = this.hashService.generateHash(normalizedLog, previousHash);
+
       if (rows && rows.length > 0) {
-        previousHash = rows[0].lastHash;
-        hash = this.hashService.generateHash(normalizedLog, previousHash);
         await (tx as any).chainPointer.update({
           where: { tabela: CHAIN_KEY },
           data: { lastHash: hash },
         });
       } else {
-        hash = this.hashService.generateHash(normalizedLog, null);
         await (tx as any).chainPointer.upsert({
           where: { tabela: CHAIN_KEY },
           update: { lastHash: hash },
