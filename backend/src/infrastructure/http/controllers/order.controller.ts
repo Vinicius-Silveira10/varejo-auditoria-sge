@@ -3,6 +3,7 @@ import {
   Delete,
   Patch,
   Param,
+  ParseIntPipe,
   Body,
   BadRequestException,
   UseGuards,
@@ -66,10 +67,18 @@ export class OrderController {
     @Query('limit') limit?: string,
   ) {
     try {
+      const parsedPage = page ? parseInt(page, 10) : undefined;
+      const parsedLimit = limit ? parseInt(limit, 10) : undefined;
       return await this.listPendingOrdersUseCase.execute({
         status,
-        page: page ? parseInt(page, 10) : undefined,
-        limit: limit ? parseInt(limit, 10) : undefined,
+        page:
+          parsedPage !== undefined && Number.isFinite(parsedPage)
+            ? parsedPage
+            : undefined,
+        limit:
+          parsedLimit !== undefined && Number.isFinite(parsedLimit)
+            ? parsedLimit
+            : undefined,
       });
     } catch (error: unknown) {
       const msg = getErrorMessage(error);
@@ -107,9 +116,12 @@ export class OrderController {
     status: 400,
     description: 'Saldo insuficiente ou pedido em status inválido.',
   })
-  async pickOrder(@Param('id') id: string, @CurrentUser('userId') operadorId: number) {
+  async pickOrder(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser('userId') operadorId: number,
+  ) {
     try {
-      const result = await this.pickOrderUseCase.execute(+id, operadorId);
+      const result = await this.pickOrderUseCase.execute(id, operadorId);
       this.dashboardGateway.emitDashboardUpdate('order:picked', result);
       return {
         message: `Picking do pedido #${id} realizado com sucesso. ${result.totalMovimentacoes} movimentação(ões) gerada(s).`,
@@ -152,10 +164,13 @@ export class OrderController {
     status: 400,
     description: 'Pedido não encontrado ou regra de dupla conferência violada.',
   })
-  async verifyOrder(@Param('id') id: string, @Body() dto: VerifyOrderDto) {
+  async verifyOrder(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: VerifyOrderDto,
+  ) {
     try {
       const result = await this.verifyOrderUseCase.execute({
-        pedidoId: +id,
+        pedidoId: id,
         conferente1Id: dto.conferente1Id,
         conferente2Id: dto.conferente2Id,
       });
@@ -183,9 +198,9 @@ export class OrderController {
     status: 400,
     description: 'Pedido em status inválido para expedição (RN-EXP-002).',
   })
-  async closeOrder(@Param('id') id: string) {
+  async closeOrder(@Param('id', ParseIntPipe) id: number) {
     try {
-      const result = await this.closeOrderUseCase.execute(+id);
+      const result = await this.closeOrderUseCase.execute(id);
       this.dashboardGateway.emitDashboardUpdate('order:closed', result);
       return {
         message: 'Pedido expedido com sucesso',
@@ -216,13 +231,13 @@ export class OrderController {
     description: 'Saldo insuficiente ou pedido em status inválido.',
   })
   async dispatchOrder(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @CurrentUser('userId') operadorId: number,
   ) {
     try {
       const result = this.dispatchOrderUseCase
-        ? await this.dispatchOrderUseCase.execute(+id, operadorId)
-        : await this.pickOrderUseCase.execute(+id, operadorId, {
+        ? await this.dispatchOrderUseCase.execute(id, operadorId)
+        : await this.pickOrderUseCase.execute(id, operadorId, {
             finalStatus: 'EXPEDIDO',
           });
       this.dashboardGateway.emitDashboardUpdate('order:closed', result);
@@ -254,12 +269,12 @@ export class OrderController {
     status: 400,
     description: 'Pedido não está PENDENTE ou já possui separação/movimentação.',
   })
-  async cancelOrder(@Param('id') id: string) {
+  async cancelOrder(@Param('id', ParseIntPipe) id: number) {
     if (!this.cancelOrderUseCase) {
       throw new BadRequestException('CancelOrderUseCase não configurado.');
     }
     try {
-      const result = await this.cancelOrderUseCase.execute(+id);
+      const result = await this.cancelOrderUseCase.execute(id);
       this.dashboardGateway.emitDashboardUpdate('order:cancelled', result);
       return {
         message: `Pedido #${id} cancelado com sucesso.`,

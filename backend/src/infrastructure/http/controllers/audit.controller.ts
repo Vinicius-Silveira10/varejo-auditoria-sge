@@ -40,6 +40,7 @@ export class AuditController {
     private readonly logCustoRepository: ILogCustoRepository,
   ) {}
 
+  @Roles(Role.OPERADOR, Role.GESTOR, Role.ADMIN)
   @Get('verify')
   @ApiOperation({
     summary:

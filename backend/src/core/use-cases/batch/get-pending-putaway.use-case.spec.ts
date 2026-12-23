@@ -221,4 +221,32 @@ describe('GetPendingPutawayBatchesUseCase — Fórmula ADR-001', () => {
     expect(result).toHaveLength(1);
     expect(result[0].loteId).toBe(11);
   });
+
+  it('T-039: aplica roundKg evitando residuo flutuante em decimais (0.1 + 0.2 e 12.5 - 12.5)', async () => {
+    batchRepo.findActiveWithBalance.mockResolvedValue([
+      buildLote({
+        id: 20,
+        quantidade: 0.3,
+        movimentacoes: [
+          { tipo: 'ARMAZENAGEM', quantidade: 0.1, enderecoOrigemId: null },
+          { tipo: 'ARMAZENAGEM', quantidade: 0.2, enderecoOrigemId: null },
+        ],
+      }),
+      buildLote({
+        id: 21,
+        quantidade: 12.5,
+        movimentacoes: [
+          { tipo: 'ARMAZENAGEM', quantidade: 12.2, enderecoOrigemId: null },
+        ],
+      }),
+    ] as any);
+
+    const result = await useCase.execute();
+
+    // Lote 20: 0.3 - (0.1 + 0.2) = 0 -> omitido sem residuo flutuante
+    // Lote 21: 12.5 - 12.2 = 0.3 exato
+    expect(result).toHaveLength(1);
+    expect(result[0].loteId).toBe(21);
+    expect(result[0].quantidadePendente).toBe(0.3);
+  });
 });

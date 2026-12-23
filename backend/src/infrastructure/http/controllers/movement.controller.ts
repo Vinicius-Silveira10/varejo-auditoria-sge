@@ -8,6 +8,7 @@ import {
   UseGuards,
   Get,
   Param,
+  ParseIntPipe,
   Query,
 } from '@nestjs/common';
 import {
@@ -86,8 +87,8 @@ export class MovementController {
   })
   @ApiResponse({ status: 401, description: 'Não autorizado.' })
   @ApiResponse({ status: 403, description: 'Perfil sem permissão.' })
-  async getBatchMovements(@Param('id') id: string) {
-    const result = await this.getBatchMovementsUseCase.execute(+id);
+  async getBatchMovements(@Param('id', ParseIntPipe) id: number) {
+    const result = await this.getBatchMovementsUseCase.execute(id);
     return {
       data: result,
     };

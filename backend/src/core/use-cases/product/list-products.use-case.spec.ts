@@ -109,4 +109,33 @@ describe('ListProductsUseCase (T-029)', () => {
     expect(res.data[0].id).toBe(1);
     expect(res.data[0].estoqueBaixo).toBe(true);
   });
+
+  it('T-039: nao deve truncar lowStock=true em 100 produtos quando ha mais paginas', async () => {
+    const page1 = Array.from({ length: 100 }, (_, idx) =>
+      makeProduto({ id: idx + 1, sku: `PIG-${idx + 1}`, estoqueMinimo: 5 }),
+    );
+    const page2 = [
+      makeProduto({ id: 101, sku: 'PIG-101', estoqueMinimo: 5 }),
+      makeProduto({ id: 102, sku: 'PIG-102', estoqueMinimo: 5 }),
+    ];
+
+    productRepo.findPaginated
+      .mockResolvedValueOnce({ data: page1, total: 102 })
+      .mockResolvedValueOnce({ data: page2, total: 102 });
+
+    const saldos = new Map<number, number>();
+    for (let id = 1; id <= 101; id += 1) {
+      saldos.set(id, 50); // estoque normal
+    }
+    saldos.set(102, 1.25); // estoque baixo na pagina 2!
+    batchRepo.sumAvailableQuantitiesByProduct.mockResolvedValue(saldos);
+
+    const res = await useCase.execute({ lowStock: true, page: 1, limit: 10 });
+
+    expect(productRepo.findPaginated).toHaveBeenCalledTimes(2);
+    expect(res.total).toBe(1);
+    expect(res.data).toHaveLength(1);
+    expect(res.data[0].id).toBe(102);
+    expect(res.data[0].estoqueBaixo).toBe(true);
+  });
 });

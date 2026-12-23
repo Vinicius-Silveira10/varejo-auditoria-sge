@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseIntPipe,
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
@@ -18,9 +19,9 @@ export class CostController {
   ) {}
 
   @Get('product/:id')
-  async getProductCostHistory(@Param('id') id: string) {
+  async getProductCostHistory(@Param('id', ParseIntPipe) id: number) {
     try {
-      const result = await this.getProductCostHistoryUseCase.execute(+id);
+      const result = await this.getProductCostHistoryUseCase.execute(id);
       return {
         data: result,
       };

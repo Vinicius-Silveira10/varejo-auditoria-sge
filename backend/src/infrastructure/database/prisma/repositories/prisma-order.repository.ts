@@ -140,8 +140,11 @@ export class PrismaOrderRepository implements IOrderRepository {
     page: number,
     limit: number,
   ): Promise<{ data: PedidoExpedicaoWithItems[]; total: number }> {
-    const safePage = Math.max(1, page);
-    const safeLimit = Math.min(Math.max(1, limit), 100);
+    const safePage = Math.max(1, Number.isFinite(page) ? Math.trunc(page) : 1);
+    const safeLimit = Math.min(
+      Math.max(1, Number.isFinite(limit) ? Math.trunc(limit) : 20),
+      100,
+    );
     const skip = (safePage - 1) * safeLimit;
     const [data, total] = await this.prisma.$transaction([
       this.prisma.pedidoExpedicao.findMany({

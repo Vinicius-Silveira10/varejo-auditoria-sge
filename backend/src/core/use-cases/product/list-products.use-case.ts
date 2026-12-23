@@ -74,18 +74,29 @@ export class ListProductsUseCase {
     const saldos = await this.getSaldosMap();
 
     if (params.lowStock === true) {
-      // Quando lowStock=true, filtramos após calcular saldoTotal < (estoqueMinimo ?? 5)
-      const allMatching =
-        typeof this.productRepository.findPaginated === 'function'
-          ? (
-              await this.productRepository.findPaginated({
-                search: trimmedSearch,
-                ativo: ativoFilter,
-                page: 1,
-                limit: 100,
-              })
-            ).data
-          : await this.productRepository.findAll();
+      // Quando lowStock=true, paginamos em lotes de 100 até cobrir todos os produtos correspondentes
+      const allMatching: Produto[] = [];
+      if (typeof this.productRepository.findPaginated === 'function') {
+        const BATCH_SIZE = 100;
+        const MAX_PAGES = 100;
+        let currentPage = 1;
+        while (currentPage <= MAX_PAGES) {
+          const { data: pageData, total } =
+            await this.productRepository.findPaginated({
+              search: trimmedSearch,
+              ativo: ativoFilter,
+              page: currentPage,
+              limit: BATCH_SIZE,
+            });
+          allMatching.push(...pageData);
+          if (pageData.length < BATCH_SIZE || allMatching.length >= total) {
+            break;
+          }
+          currentPage += 1;
+        }
+      } else {
+        allMatching.push(...(await this.productRepository.findAll()));
+      }
 
       const lowStockItems = allMatching
         .map((p) => this.enrich(p, saldos))
