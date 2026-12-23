@@ -91,7 +91,7 @@ export function RegisterMovementForm({
     setSuccessMsg('');
 
     const parsedLoteId = Number.parseInt(loteId, 10);
-    const parsedQty = Number.parseInt(quantidade, 10);
+    const parsedQty = Number.parseFloat(quantidade.replace(',', '.'));
     const parsedOrigem = enderecoOrigemId.trim()
       ? Number.parseInt(enderecoOrigemId, 10)
       : undefined;
@@ -104,8 +104,8 @@ export function RegisterMovementForm({
       return;
     }
 
-    if (Number.isNaN(parsedQty) || parsedQty < 1) {
-      setErrorMsg('Informe uma Quantidade válida (>= 1).');
+    if (Number.isNaN(parsedQty) || parsedQty <= 0) {
+      setErrorMsg('Informe uma Quantidade válida (> 0).');
       return;
     }
 
@@ -261,11 +261,13 @@ export function RegisterMovementForm({
               label="Quantidade"
               name="quantidade"
               type="number"
-              min={1}
+              step="any"
+              inputMode="decimal"
+              min="0.001"
               required
               value={quantidade}
               onChange={(e) => setQuantidade(e.target.value)}
-              placeholder="Ex: 15"
+              placeholder="Ex: 15 ou 2.5"
             />
 
             <Input

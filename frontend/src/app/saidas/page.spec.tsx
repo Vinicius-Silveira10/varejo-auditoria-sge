@@ -268,4 +268,31 @@ describe('SaidasPage (/saidas T-035)', () => {
       expect(listExitOrders).toHaveBeenCalledWith('EXPEDIDO');
     });
   });
+
+  it('deve invalidar cache de lotes em NewExitOrderCard ao despachar pedido (T-038)', async () => {
+    (dispatchExitOrder as jest.Mock).mockResolvedValueOnce({
+      message: 'ok',
+      data: {},
+    });
+
+    render(<SaidasPage />);
+
+    const prodSelect1 = await screen.findByLabelText('Pigmento 1');
+    await waitFor(() => expect(prodSelect1).not.toBeDisabled());
+
+    fireEvent.change(prodSelect1, { target: { value: '10' } });
+    await waitFor(() => {
+      expect(listAvailableBatchesForProduct).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Marcar como Enviado/i }),
+    );
+    await waitFor(() => {
+      expect(dispatchExitOrder).toHaveBeenCalledWith(50);
+    });
+    await waitFor(() => {
+      expect(listAvailableBatchesForProduct).toHaveBeenCalledTimes(2);
+    });
+  });
 });

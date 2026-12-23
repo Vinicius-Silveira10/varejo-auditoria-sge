@@ -35,6 +35,7 @@ export default function SaidasPage() {
   const [orders, setOrders] = React.useState<ExitOrder[]>([]);
   const [loadingOrders, setLoadingOrders] = React.useState(true);
   const [ordersError, setOrdersError] = React.useState('');
+  const [batchesRefreshKey, setBatchesRefreshKey] = React.useState(0);
 
   React.useEffect(() => {
     if (!authorized) {
@@ -107,6 +108,11 @@ export default function SaidasPage() {
     setActiveStatus(nextStatus);
   };
 
+  const handleOrderChanged = React.useCallback(async () => {
+    setBatchesRefreshKey((prev) => prev + 1);
+    await fetchOrders(activeStatus);
+  }, [activeStatus, fetchOrders]);
+
   if (!authorized) {
     return null;
   }
@@ -120,9 +126,10 @@ export default function SaidasPage() {
               clients={clients}
               products={products}
               loadingCatalog={loadingCatalog}
+              refreshKey={batchesRefreshKey}
               onClientsLoaded={setClients}
               onProductsLoaded={setProducts}
-              onOrderCreated={() => fetchOrders(activeStatus)}
+              onOrderCreated={handleOrderChanged}
             />
           ) : (
             <Card
@@ -146,7 +153,7 @@ export default function SaidasPage() {
             error={ordersError}
             onStatusChange={handleStatusChange}
             onRefresh={() => void fetchOrders(activeStatus)}
-            onOrderMutated={() => fetchOrders(activeStatus)}
+            onOrderMutated={handleOrderChanged}
           />
         </div>
       </div>

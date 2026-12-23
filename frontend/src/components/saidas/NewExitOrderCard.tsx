@@ -29,6 +29,7 @@ export interface NewExitOrderCardProps {
   clients: ClientItem[];
   products: ProductCatalogItem[];
   loadingCatalog: boolean;
+  refreshKey?: number;
   onClientsLoaded: (clients: ClientItem[]) => void;
   onProductsLoaded: (products: ProductCatalogItem[]) => void;
   onOrderCreated: () => Promise<void> | void;
@@ -58,6 +59,7 @@ export function NewExitOrderCard({
   clients,
   products,
   loadingCatalog,
+  refreshKey = 0,
   onClientsLoaded,
   onProductsLoaded,
   onOrderCreated,
@@ -86,6 +88,59 @@ export function NewExitOrderCard({
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState('');
   const [successMsg, setSuccessMsg] = React.useState('');
+
+  const prevRefreshKeyRef = React.useRef(refreshKey);
+  const itensRef = React.useRef(itens);
+
+  React.useEffect(() => {
+    itensRef.current = itens;
+  }, [itens]);
+
+  React.useEffect(() => {
+    if (refreshKey === prevRefreshKeyRef.current) return;
+    prevRefreshKeyRef.current = refreshKey;
+
+    const activeProductIds = Array.from(
+      new Set(
+        itensRef.current
+          .map((row) => parseInt(row.produtoId, 10))
+          .filter((id) => !Number.isNaN(id) && id > 0),
+      ),
+    );
+
+    let active = true;
+    void (async () => {
+      setBatchesByProduct({});
+      for (const produtoIdNum of activeProductIds) {
+        if (!active) return;
+        setLoadingBatchesFor((prev) => ({ ...prev, [produtoIdNum]: true }));
+        try {
+          const batches = await listAvailableBatchesForProduct(produtoIdNum);
+          if (active) {
+            setBatchesByProduct((prev) => ({
+              ...prev,
+              [produtoIdNum]: batches,
+            }));
+          }
+        } catch {
+          if (active) {
+            setBatchesByProduct((prev) => ({ ...prev, [produtoIdNum]: [] }));
+          }
+        } finally {
+          if (active) {
+            setLoadingBatchesFor((prev) => ({
+              ...prev,
+              [produtoIdNum]: false,
+            }));
+          }
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
 
   const loadBatchesIfNeeded = async (produtoIdNum: number) => {
     if (
@@ -227,6 +282,7 @@ export function NewExitOrderCard({
       setSelectedClientId('');
       setDestino('');
       setItens([createEmptyItem(0)]);
+      setBatchesByProduct({});
       setSuccessMsg(`Pedido "${code}" criado na fila "A enviar".`);
       window.dispatchEvent(
         new CustomEvent('custom-toast', {

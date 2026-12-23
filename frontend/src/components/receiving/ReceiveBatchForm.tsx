@@ -47,11 +47,19 @@ export function ReceiveBatchForm({
     setSuccessMsg('');
 
     try {
+      const parsedQuantidade = Number.parseFloat(quantidade.replace(',', '.'));
+      const parsedCusto = Number.parseFloat(custoAquisicao.replace(',', '.'));
+
+      if (Number.isNaN(parsedQuantidade) || parsedQuantidade <= 0) {
+        setErrorMsg('Informe uma Quantidade válida (> 0).');
+        return;
+      }
+
       const payload: ReceiveBatchPayload = {
         produtoId: Number.parseInt(produtoId, 10),
         numeroLote: numeroLote.trim(),
-        quantidade: Number.parseInt(quantidade, 10),
-        custoAquisicao: Number.parseFloat(custoAquisicao),
+        quantidade: parsedQuantidade,
+        custoAquisicao: parsedCusto,
         ...(validade ? { validade } : {}),
         ...(evidenciaUrl.trim() ? { evidenciaUrl: evidenciaUrl.trim() } : {}),
         ...(notaFiscalId.trim()
@@ -154,11 +162,13 @@ export function ReceiveBatchForm({
             label="Quantidade"
             name="quantidade"
             type="number"
+            step="any"
+            inputMode="decimal"
             required
-            min={1}
+            min="0.001"
             value={quantidade}
             onChange={(e) => setQuantidade(e.target.value)}
-            placeholder="Ex: 50"
+            placeholder="Ex: 50 ou 12.5"
           />
 
           <Input

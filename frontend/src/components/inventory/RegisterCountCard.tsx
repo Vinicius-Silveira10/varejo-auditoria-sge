@@ -41,7 +41,7 @@ export function RegisterCountCard({
     setSuccessMsg('');
 
     const parsedContagemId = Number.parseInt(contagemId, 10);
-    const parsedQtd = Number.parseInt(quantidadeFisica, 10);
+    const parsedQtd = Number.parseFloat(quantidadeFisica.replace(',', '.'));
 
     if (Number.isNaN(parsedContagemId) || parsedContagemId < 1) {
       setErrorMsg('Informe um ID da Contagem válido (>= 1).');
@@ -130,11 +130,13 @@ export function RegisterCountCard({
             label="Quantidade Física"
             name="quantidadeFisica"
             type="number"
+            step="any"
+            inputMode="decimal"
             min={0}
             required
             value={quantidadeFisica}
             onChange={(e) => setQuantidadeFisica(e.target.value)}
-            placeholder="Ex: 48"
+            placeholder="Ex: 48 ou 12.5"
           />
 
           <label

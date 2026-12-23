@@ -36,15 +36,15 @@ export function SuggestAddressesCard() {
     setErrorMsg('');
 
     const parsedProd = Number.parseInt(produtoId, 10);
-    const parsedQty = Number.parseInt(quantidade, 10);
+    const parsedQty = Number.parseFloat(quantidade.replace(',', '.'));
 
     if (
       Number.isNaN(parsedProd) ||
       parsedProd < 1 ||
       Number.isNaN(parsedQty) ||
-      parsedQty < 1
+      parsedQty <= 0
     ) {
-      setErrorMsg('Informe ID do Produto e Quantidade válidos (>= 1).');
+      setErrorMsg('Informe ID do Produto (>= 1) e Quantidade (> 0) válidos.');
       return;
     }
 
@@ -111,11 +111,13 @@ export function SuggestAddressesCard() {
               label="Quantidade"
               name="suggestQuantidade"
               type="number"
-              min={1}
+              step="any"
+              inputMode="decimal"
+              min="0.001"
               required
               value={quantidade}
               onChange={(e) => setQuantidade(e.target.value)}
-              placeholder="Ex: 25"
+              placeholder="Ex: 25 ou 12.5"
             />
           </div>
           <div className="sm:col-span-4">

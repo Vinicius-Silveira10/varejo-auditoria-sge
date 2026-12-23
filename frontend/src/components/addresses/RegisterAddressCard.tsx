@@ -38,15 +38,15 @@ export function RegisterAddressCard({
 
     const trimmedCodigo = codigo.trim();
     const trimmedZona = zona.trim();
-    const parsedCapacidade = Number.parseInt(capacidade, 10);
+    const parsedCapacidade = Number.parseFloat(capacidade.replace(',', '.'));
 
     if (!trimmedCodigo || !trimmedZona) {
       setErrorMsg('Preencha Código e Zona do endereço.');
       return;
     }
 
-    if (Number.isNaN(parsedCapacidade) || parsedCapacidade < 1) {
-      setErrorMsg('Informe uma Capacidade inteira válida (> 0).');
+    if (Number.isNaN(parsedCapacidade) || parsedCapacidade <= 0) {
+      setErrorMsg('Informe uma Capacidade válida (> 0).');
       return;
     }
 
@@ -131,11 +131,13 @@ export function RegisterAddressCard({
             label="Capacidade"
             name="capacidade"
             type="number"
-            min={1}
+            step="any"
+            inputMode="decimal"
+            min="0.001"
             required
             value={capacidade}
             onChange={(e) => setCapacidade(e.target.value)}
-            placeholder="Ex: 100"
+            placeholder="Ex: 100 ou 250.5"
           />
 
           <Button

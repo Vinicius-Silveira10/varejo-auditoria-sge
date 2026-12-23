@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { RefreshCw, Search } from 'lucide-react';
+import { hasRole } from '@/lib/auth';
 import {
   createClient,
   disableClient,
@@ -23,6 +24,7 @@ function notifyToast(type: 'success' | 'error', message: string) {
 }
 
 export function ClientsTab() {
+  const canDisableClient = hasRole('GESTOR', 'ADMIN');
   const [clients, setClients] = React.useState<ClientItem[]>([]);
   const [search, setSearch] = React.useState('');
   const [loading, setLoading] = React.useState(true);
@@ -275,15 +277,17 @@ export function ClientsTab() {
                       >
                         Editar
                       </Button>
-                      <Button
-                        type="button"
-                        variant="danger"
-                        size="sm"
-                        loading={disablingId === client.id}
-                        onClick={() => void handleDisable(client)}
-                      >
-                        Desativar
-                      </Button>
+                      {canDisableClient && (
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="sm"
+                          loading={disablingId === client.id}
+                          onClick={() => void handleDisable(client)}
+                        >
+                          Desativar
+                        </Button>
+                      )}
                     </div>
                   </li>
                 ))}

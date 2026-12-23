@@ -142,7 +142,7 @@ export default function PutawayPage() {
 
   const handleRecalculateSuggestions = React.useCallback(async () => {
     if (!selectedBatch) return;
-    const parsedQty = Number.parseInt(quantidade, 10);
+    const parsedQty = Number.parseFloat(quantidade.replace(',', '.'));
     const validQty =
       !Number.isNaN(parsedQty) && parsedQty > 0
         ? parsedQty
@@ -165,7 +165,7 @@ export default function PutawayPage() {
     if (!selectedBatch) return;
 
     const parsedEndereco = Number.parseInt(enderecoDestinoId, 10);
-    const parsedQty = Number.parseInt(quantidade, 10);
+    const parsedQty = Number.parseFloat(quantidade.replace(',', '.'));
 
     if (Number.isNaN(parsedEndereco) || parsedEndereco < 1) {
       setSubmitError('Informe um ID de endereço destino válido.');
@@ -174,11 +174,11 @@ export default function PutawayPage() {
 
     if (
       Number.isNaN(parsedQty) ||
-      parsedQty < 1 ||
+      parsedQty <= 0 ||
       parsedQty > selectedBatch.quantidadePendente
     ) {
       setSubmitError(
-        `A quantidade deve estar entre 1 e ${selectedBatch.quantidadePendente}.`,
+        `A quantidade deve ser maior que 0 e no máximo ${selectedBatch.quantidadePendente}.`,
       );
       return;
     }

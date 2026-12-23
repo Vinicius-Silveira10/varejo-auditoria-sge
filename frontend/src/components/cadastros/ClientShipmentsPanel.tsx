@@ -58,6 +58,9 @@ export function ClientShipmentsPanel({
   React.useEffect(() => {
     let active = true;
     void (async () => {
+      setShipments([]);
+      setError('');
+      setLoading(true);
       try {
         const data = await getClientShipments(client.id);
         if (active) setShipments(data);

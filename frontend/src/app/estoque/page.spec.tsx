@@ -192,4 +192,68 @@ describe('EstoquePage (/estoque T-033)', () => {
       });
     });
   });
+
+  it('deve ignorar resposta atrasada de fetchBatches ao trocar de pigmento rapidamente (T-038)', async () => {
+    let resolveSlow!: (value: unknown) => void;
+    const slowPromise = new Promise((resolve) => {
+      resolveSlow = resolve;
+    });
+
+    (listProductBatches as jest.Mock)
+      .mockReturnValueOnce(slowPromise)
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: 202,
+            numeroLote: 'L-VERM-202',
+            produtoId: 11,
+            quantidade: 5.25,
+            validade: null,
+            ativo: true,
+            emInventario: false,
+            alocacoes: [],
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 50,
+      });
+
+    render(<EstoquePage />);
+    expect(
+      await screen.findByText('Pigmento Azul Ultramar'),
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Pigmento Azul Ultramar/i }),
+    );
+    fireEvent.click(
+      screen.getByRole('button', { name: /Pigmento Vermelho Óxido/i }),
+    );
+
+    expect(await screen.findByText('L-VERM-202')).toBeInTheDocument();
+
+    resolveSlow({
+      data: [
+        {
+          id: 100,
+          numeroLote: 'L-AZUL-ATRASADO',
+          produtoId: 10,
+          quantidade: 1,
+          validade: null,
+          ativo: true,
+          emInventario: false,
+          alocacoes: [],
+        },
+      ],
+      total: 1,
+      page: 1,
+      limit: 50,
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('L-VERM-202')).toBeInTheDocument();
+      expect(screen.queryByText('L-AZUL-ATRASADO')).not.toBeInTheDocument();
+    });
+  });
 });

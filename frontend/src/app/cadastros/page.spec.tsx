@@ -301,4 +301,123 @@ describe('CadastrosPage (/cadastros T-032)', () => {
       expect(disableAddress).toHaveBeenCalledWith(5);
     });
   });
+
+  it('deve ocultar acoes restritas para OPERADOR em ProductsTab e ClientsTab (T-038)', async () => {
+    (getUser as jest.Mock).mockReturnValue({
+      id: 2,
+      nome: 'Operador Fortal',
+      perfil: 'OPERADOR',
+    });
+
+    render(<CadastrosPage />);
+
+    expect(
+      await screen.findByText('Pigmento Azul Ultramar'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Perfil Operador')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Cadastrar Produto' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Desativar' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Clientes' }));
+    expect(await screen.findByText('Tintas Fortal Ltda')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Lotes enviados' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Desativar' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('deve limpar shipments antigos e exibir loading ao trocar de cliente no ClientShipmentsPanel (T-038)', async () => {
+    (listClients as jest.Mock).mockResolvedValue({
+      data: [
+        {
+          id: 1,
+          nome: 'Cliente Um',
+          documento: null,
+          telefone: null,
+          email: null,
+          cidade: 'Fortaleza',
+          ativo: true,
+          criadoEm: '2026-12-17T10:00:00Z',
+        },
+        {
+          id: 2,
+          nome: 'Cliente Dois',
+          documento: null,
+          telefone: null,
+          email: null,
+          cidade: 'Caucaia',
+          ativo: true,
+          criadoEm: '2026-12-17T10:00:00Z',
+        },
+      ],
+      total: 2,
+      page: 1,
+      limit: 50,
+    });
+
+    let resolveSecond!: (value: unknown) => void;
+    const secondPromise = new Promise((resolve) => {
+      resolveSecond = resolve;
+    });
+
+    (getClientShipments as jest.Mock)
+      .mockResolvedValueOnce([
+        {
+          id: 77,
+          tipo: 'EXPEDICAO',
+          loteId: 42,
+          quantidade: 1.5,
+          motivo: 'Picking',
+          criadoEm: '2026-12-17T12:00:00Z',
+          lote: {
+            id: 42,
+            numeroLote: 'L-CLI-1',
+            produto: { id: 10, sku: 'PIG-1', descricao: 'Pigmento Um' },
+          },
+        },
+      ])
+      .mockReturnValueOnce(secondPromise);
+
+    render(<CadastrosPage />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Clientes' }));
+    expect(await screen.findByText('Cliente Um')).toBeInTheDocument();
+
+    const buttons = screen.getAllByRole('button', { name: 'Lotes enviados' });
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByText('Lote L-CLI-1')).toBeInTheDocument();
+
+    // Troca para Cliente Dois: deve limpar L-CLI-1 imediatamente e mostrar loading
+    fireEvent.click(buttons[1]);
+    await waitFor(() => {
+      expect(screen.queryByText('Lote L-CLI-1')).not.toBeInTheDocument();
+      expect(
+        screen.getByText('Carregando lotes enviados...'),
+      ).toBeInTheDocument();
+    });
+
+    resolveSecond([
+      {
+        id: 88,
+        tipo: 'EXPEDICAO',
+        loteId: 43,
+        quantidade: 2.25,
+        motivo: 'Picking',
+        criadoEm: '2026-12-18T12:00:00Z',
+        lote: {
+          id: 43,
+          numeroLote: 'L-CLI-2',
+          produto: { id: 11, sku: 'PIG-2', descricao: 'Pigmento Dois' },
+        },
+      },
+    ]);
+
+    expect(await screen.findByText('Lote L-CLI-2')).toBeInTheDocument();
+  });
 });

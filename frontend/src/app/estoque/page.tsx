@@ -30,6 +30,7 @@ export default function EstoquePage() {
   const [showZeroBalance, setShowZeroBalance] = React.useState(false);
   const [loadingBatches, setLoadingBatches] = React.useState(false);
   const [batchesError, setBatchesError] = React.useState('');
+  const requestIdRef = React.useRef(0);
 
   React.useEffect(() => {
     if (!authorized) {
@@ -60,6 +61,7 @@ export default function EstoquePage() {
 
   const fetchBatches = React.useCallback(
     async (produtoId: number, includeZero: boolean) => {
+      const requestId = ++requestIdRef.current;
       setLoadingBatches(true);
       setBatchesError('');
       try {
@@ -67,13 +69,17 @@ export default function EstoquePage() {
           produtoId,
           onlyAvailable: !includeZero,
         });
+        if (requestId !== requestIdRef.current) return;
         setBatches(res.data);
       } catch (err: unknown) {
+        if (requestId !== requestIdRef.current) return;
         setBatchesError(
           err instanceof Error ? err.message : 'Erro ao carregar lotes.',
         );
       } finally {
-        setLoadingBatches(false);
+        if (requestId === requestIdRef.current) {
+          setLoadingBatches(false);
+        }
       }
     },
     [],

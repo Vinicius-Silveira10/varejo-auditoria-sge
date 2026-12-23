@@ -91,7 +91,7 @@ export function RequestAdjustmentCard({
     setSuccessInfo(null);
 
     const parsedLote = Number.parseInt(loteId, 10);
-    const parsedDelta = Number.parseInt(quantidadeDelta, 10);
+    const parsedDelta = Number.parseFloat(quantidadeDelta.replace(',', '.'));
     const trimmedMotivo = motivo.trim();
 
     if (Number.isNaN(parsedLote) || parsedLote < 1) {
@@ -101,7 +101,7 @@ export function RequestAdjustmentCard({
 
     if (Number.isNaN(parsedDelta) || parsedDelta === 0) {
       setErrorMsg(
-        'Informe uma Quantidade Delta inteira diferente de zero (positiva ou negativa).',
+        'Informe uma Quantidade Delta diferente de zero (positiva ou negativa).',
       );
       return;
     }
@@ -246,12 +246,13 @@ export function RequestAdjustmentCard({
               label="Quantidade Delta"
               name="quantidadeDelta"
               type="number"
-              step={1}
+              step="any"
+              inputMode="decimal"
               required
               value={quantidadeDelta}
               onChange={(e) => setQuantidadeDelta(e.target.value)}
-              placeholder="Ex: -5 ou 10"
-              hint="Inteiro diferente de zero (negativo ou positivo)"
+              placeholder="Ex: -2.5 ou 10"
+              hint="Diferente de zero em kg (negativo ou positivo)"
             />
           </div>
 

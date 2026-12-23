@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { RefreshCw, Search } from 'lucide-react';
+import { hasRole } from '@/lib/auth';
 import {
   createProduct,
   disableProduct,
@@ -23,6 +24,7 @@ function notifyToast(type: 'success' | 'error', message: string) {
 }
 
 export function ProductsTab() {
+  const canManageProducts = hasRole('GESTOR', 'ADMIN');
   const [items, setItems] = React.useState<ProductCatalogItem[]>([]);
   const [search, setSearch] = React.useState('');
   const [loading, setLoading] = React.useState(true);
@@ -238,15 +240,17 @@ export function ProductsTab() {
                     <span className="text-sm font-semibold text-ink tabular-nums">
                       {formatKg(product.saldoTotal)}
                     </span>
-                    <Button
-                      type="button"
-                      variant="danger"
-                      size="sm"
-                      loading={disablingId === product.id}
-                      onClick={() => void handleDisable(product)}
-                    >
-                      Desativar
-                    </Button>
+                    {canManageProducts && (
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        loading={disablingId === product.id}
+                        onClick={() => void handleDisable(product)}
+                      >
+                        Desativar
+                      </Button>
+                    )}
                   </div>
                 </li>
               ))}
@@ -256,102 +260,115 @@ export function ProductsTab() {
       </div>
 
       <div className="lg:col-span-5">
-        <Card
-          title="Cadastrar Produto"
-          subtitle="Adicione um novo pigmento ou insumo ao catálogo"
-        >
-          <form onSubmit={handleCreate} className="space-y-4">
-            {formError && <StateMessage variant="error" message={formError} />}
-            {formSuccess && (
-              <StateMessage variant="success" message={formSuccess} />
-            )}
+        {canManageProducts ? (
+          <Card
+            title="Cadastrar Produto"
+            subtitle="Adicione um novo pigmento ou insumo ao catálogo"
+          >
+            <form onSubmit={handleCreate} className="space-y-4">
+              {formError && <StateMessage variant="error" message={formError} />}
+              {formSuccess && (
+                <StateMessage variant="success" message={formSuccess} />
+              )}
 
-            <Input
-              id="product-sku"
-              label="SKU"
-              placeholder="Ex.: PIG-AZUL-01"
-              value={sku}
-              onChange={(e) => setSku(e.target.value)}
-              required
-            />
-
-            <Input
-              id="product-descricao"
-              label="Descrição"
-              placeholder="Ex.: Pigmento Azul Ultramar"
-              value={descricao}
-              onChange={(e) => setDescricao(e.target.value)}
-              required
-            />
-
-            <Input
-              id="product-categoria"
-              label="Categoria"
-              placeholder="Ex.: Pigmentos"
-              value={categoria}
-              onChange={(e) => setCategoria(e.target.value)}
-              required
-            />
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Input
-                id="product-estoque-minimo"
-                label="Estoque mínimo (kg)"
-                type="number"
-                step="0.001"
-                min="0"
-                placeholder="5"
-                hint="Padrão: 5 kg"
-                value={estoqueMinimo}
-                onChange={(e) => setEstoqueMinimo(e.target.value)}
+                id="product-sku"
+                label="SKU"
+                placeholder="Ex.: PIG-AZUL-01"
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                required
               />
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="product-zona"
-                  className="block text-sm font-medium text-ink"
-                >
-                  Zona Térmica
-                </label>
-                <select
-                  id="product-zona"
-                  value={tipoZonaRequerida}
-                  onChange={(e) =>
-                    setTipoZonaRequerida(e.target.value as ThermalZone)
-                  }
-                  className="min-h-11 w-full rounded-lg border border-border-strong bg-white px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                >
-                  <option value="SECO">SECO</option>
-                  <option value="REFRIGERADO">REFRIGERADO</option>
-                  <option value="CONGELADO">CONGELADO</option>
-                </select>
+              <Input
+                id="product-descricao"
+                label="Descrição"
+                placeholder="Ex.: Pigmento Azul Ultramar"
+                value={descricao}
+                onChange={(e) => setDescricao(e.target.value)}
+                required
+              />
+
+              <Input
+                id="product-categoria"
+                label="Categoria"
+                placeholder="Ex.: Pigmentos"
+                value={categoria}
+                onChange={(e) => setCategoria(e.target.value)}
+                required
+              />
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Input
+                  id="product-estoque-minimo"
+                  label="Estoque mínimo (kg)"
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  placeholder="5"
+                  hint="Padrão: 5 kg"
+                  value={estoqueMinimo}
+                  onChange={(e) => setEstoqueMinimo(e.target.value)}
+                />
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="product-zona"
+                    className="block text-sm font-medium text-ink"
+                  >
+                    Zona Térmica
+                  </label>
+                  <select
+                    id="product-zona"
+                    value={tipoZonaRequerida}
+                    onChange={(e) =>
+                      setTipoZonaRequerida(e.target.value as ThermalZone)
+                    }
+                    className="min-h-11 w-full rounded-lg border border-border-strong bg-white px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                  >
+                    <option value="SECO">SECO</option>
+                    <option value="REFRIGERADO">REFRIGERADO</option>
+                    <option value="CONGELADO">CONGELADO</option>
+                  </select>
+                </div>
               </div>
-            </div>
 
-            <label
-              htmlFor="product-perecivel"
-              className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink"
-            >
-              <input
-                id="product-perecivel"
-                type="checkbox"
-                checked={perecivel}
-                onChange={(e) => setPerecivel(e.target.checked)}
-                className="h-4 w-4 rounded border-border-strong text-brand focus:ring-brand"
-              />
-              <span>Produto perecível</span>
-            </label>
+              <label
+                htmlFor="product-perecivel"
+                className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-ink"
+              >
+                <input
+                  id="product-perecivel"
+                  type="checkbox"
+                  checked={perecivel}
+                  onChange={(e) => setPerecivel(e.target.checked)}
+                  className="h-4 w-4 rounded border-border-strong text-brand focus:ring-brand"
+                />
+                <span>Produto perecível</span>
+              </label>
 
-            <Button
-              type="submit"
-              variant="primary"
-              loading={saving}
-              className="w-full"
-            >
-              Cadastrar Produto
-            </Button>
-          </form>
-        </Card>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={saving}
+                className="w-full"
+              >
+                Cadastrar Produto
+              </Button>
+            </form>
+          </Card>
+        ) : (
+          <Card
+            title="Cadastrar Produto"
+            subtitle="Gerenciamento de catálogo restrito a Gestor ou Admin"
+          >
+            <StateMessage
+              variant="empty"
+              title="Perfil Operador"
+              message="O cadastro e a desativação de produtos requerem perfil GESTOR ou ADMIN. Você pode consultar o catálogo e os saldos ao lado."
+            />
+          </Card>
+        )}
       </div>
     </div>
   );

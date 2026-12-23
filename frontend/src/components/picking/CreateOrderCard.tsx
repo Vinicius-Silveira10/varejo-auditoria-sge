@@ -77,7 +77,9 @@ export function CreateOrderCard({ onOrderCreated }: CreateOrderCardProps) {
 
     const parsedItems = items.map((item) => ({
       produtoId: Number.parseInt(item.produtoId, 10),
-      quantidadeSolicitada: Number.parseInt(item.quantidadeSolicitada, 10),
+      quantidadeSolicitada: Number.parseFloat(
+        item.quantidadeSolicitada.replace(',', '.'),
+      ),
     }));
 
     if (
@@ -86,11 +88,11 @@ export function CreateOrderCard({ onOrderCreated }: CreateOrderCardProps) {
           Number.isNaN(item.produtoId) ||
           item.produtoId < 1 ||
           Number.isNaN(item.quantidadeSolicitada) ||
-          item.quantidadeSolicitada < 1,
+          item.quantidadeSolicitada <= 0,
       )
     ) {
       setErrorMsg(
-        'Preencha ID do Produto e Quantidade válidos (>= 1) em todos os itens.',
+        'Preencha ID do Produto (>= 1) e Quantidade (> 0) válidos em todos os itens.',
       );
       return;
     }
@@ -220,7 +222,9 @@ export function CreateOrderCard({ onOrderCreated }: CreateOrderCardProps) {
                   <Input
                     label={`Quantidade #${idx + 1}`}
                     type="number"
-                    min={1}
+                    step="any"
+                    inputMode="decimal"
+                    min="0.001"
                     required
                     value={item.quantidadeSolicitada}
                     onChange={(e) =>
@@ -230,7 +234,7 @@ export function CreateOrderCard({ onOrderCreated }: CreateOrderCardProps) {
                         e.target.value,
                       )
                     }
-                    placeholder="Ex: 5"
+                    placeholder="Ex: 5 ou 2.5"
                   />
                 </div>
                 <div className="sm:col-span-2">

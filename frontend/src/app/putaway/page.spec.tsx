@@ -366,7 +366,7 @@ describe('PutawayPage (/putaway)', () => {
     });
 
     expect(
-      screen.getByText('A quantidade deve estar entre 1 e 60.'),
+      screen.getByText('A quantidade deve ser maior que 0 e no máximo 60.'),
     ).toBeInTheDocument();
     const postCalls = (apiFetch as jest.Mock).mock.calls.filter(
       (call) => call[0] === '/addresses/putaway',
@@ -375,5 +375,51 @@ describe('PutawayPage (/putaway)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.getByText('Nenhum lote selecionado')).toBeInTheDocument();
+  });
+
+  it('aceita quantidade decimal em kg ao efetivar armazenagem (T-038)', async () => {
+    (apiFetch as jest.Mock).mockImplementation((endpoint: string) => {
+      if (endpoint === '/batches/pending-putaway') {
+        return Promise.resolve({ data: [sampleBatches[0]] });
+      }
+      if (endpoint.startsWith('/addresses/suggest-putaway')) {
+        return Promise.resolve({ sugestoes: [] });
+      }
+      if (endpoint === '/addresses/putaway') {
+        return Promise.resolve({ message: 'Armazenado' });
+      }
+      return Promise.resolve({});
+    });
+
+    await act(async () => {
+      render(<PutawayPage />);
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Armazenar' }));
+    });
+
+    const enderecoInput = screen.getByLabelText('Endereço Destino (ID)');
+    const qtdInput = screen.getByLabelText('Quantidade');
+    fireEvent.change(enderecoInput, { target: { value: '5' } });
+    fireEvent.change(qtdInput, { target: { value: '12.5' } });
+
+    const form = enderecoInput.closest('form');
+    expect(form).not.toBeNull();
+    await act(async () => {
+      fireEvent.submit(form!);
+    });
+
+    expect(apiFetch).toHaveBeenCalledWith(
+      '/addresses/putaway',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          loteId: sampleBatches[0].loteId,
+          enderecoDestinoId: 5,
+          quantidade: 12.5,
+        }),
+      }),
+    );
   });
 });
